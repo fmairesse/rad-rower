@@ -75,7 +75,7 @@ internal object RowerProtocol {
                 return listOf(
                     "powerW", "distanceM", "resistanceLevel", "sessionState", "elapsedS",
                     "caloriesKcal", "averageWatts", "paused", "caloriesPerHour",
-                ).associateWith { null }
+                ).plus(if (body.u8(3) == 0x2e) listOf("heartRateBpm") else emptyList()).associateWith { null }
             }
             val powerW = body.u16(10)
             val rawResistance = body.u8(9)
@@ -86,6 +86,7 @@ internal object RowerProtocol {
             )
             if (body.u8(3) == 0x2e) {
                 values.putAll(mapOf(
+                    "heartRateBpm" to body.u8(17),
                     "sessionState" to body.u8(25),
                     "elapsedS" to body.u16(21),
                     "caloriesKcal" to body.u32(34) / 100000.0,

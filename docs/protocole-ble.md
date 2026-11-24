@@ -327,6 +327,7 @@ Offsets du corps du message de 50 octets (`01 04 02 2e …`) :
 
 L’application web affiche l’octet 17 sous « Heart rate » en bpm, y compris 0
 avec un avertissement, sans l’enregistrer dans les séances web ni l’exporter.
+L’application Android décode aussi l’octet 17, l’affiche, l’enregistre dans `samples.heartBeatBpm` (0 ignoré) et l’exporte en `HeartRateRecord` Health Connect (échantillons en cours de rame, 1–300 bpm).
 
 `ff 11`, octets 15-16 (u16 LE) : allure moyenne en s/500 m, désormais **fortement
 confirmée par la télémétrie**. Dans `bugreport/bleak-202611242249.log`, plusieurs

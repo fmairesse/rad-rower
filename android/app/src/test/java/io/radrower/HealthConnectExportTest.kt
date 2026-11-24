@@ -3,6 +3,7 @@ package io.radrower
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.PowerRecord
 import androidx.health.connect.client.records.SpeedRecord
 import org.junit.Assert.assertEquals
@@ -34,6 +35,7 @@ class HealthConnectExportTest {
         sessionState: Int = SessionState.IN_PROGRESS.code,
         powerW: Double? = null,
         speedKmh: Double? = null,
+        heartBeatBpm: Int? = null,
         id: String = "workout",
     ) = WorkoutSample(
         workoutId = id,
@@ -45,14 +47,16 @@ class HealthConnectExportTest {
         resistanceLevel = 1,
         distanceM = distanceM,
         speedKmh = speedKmh,
+        heartBeatBpm = heartBeatBpm,
     )
 
     @Test
     fun exportsSessionActiveCaloriesAndPowerButNoSpeedOrLaps() {
         val workout = workout(distanceM = null)
         val samples = listOf(
-            sample(0, 0, powerW = 100.0, speedKmh = 18.0),
-            sample(1, 1_000, powerW = 150.0, speedKmh = 21.6),
+            sample(0, 0, powerW = 100.0, speedKmh = 18.0, heartBeatBpm = 120),
+            sample(1, 1_000, powerW = 150.0, speedKmh = 21.6, heartBeatBpm = 0),
+            sample(2, 2_000, heartBeatBpm = 125),
         )
 
         val records = HealthConnectExport.records(workout, samples)
@@ -72,6 +76,8 @@ class HealthConnectExportTest {
         assertEquals("radrower:workout:active-calories", activeCalories.metadata.clientRecordId)
 
         val power = records.filterIsInstance<PowerRecord>().single()
+        val heartRate = records.filterIsInstance<HeartRateRecord>().single()
+        assertEquals(listOf(120L, 125L), heartRate.samples.map { it.beatsPerMinute })
         assertEquals(listOf(start, start + 1_000), power.samples.map { it.time.toEpochMilli() })
         assertTrue(records.none { it is SpeedRecord })
         assertEquals(
@@ -79,6 +85,7 @@ class HealthConnectExportTest {
                 "android.permission.health.WRITE_EXERCISE",
                 "android.permission.health.WRITE_ACTIVE_CALORIES_BURNED",
                 "android.permission.health.WRITE_POWER",
+                "android.permission.health.WRITE_HEART_RATE",
             ),
             HealthConnectExport.permissionsFor(workout, samples),
         )
@@ -88,6 +95,7 @@ class HealthConnectExportTest {
                 "android.permission.health.WRITE_DISTANCE",
                 "android.permission.health.WRITE_ACTIVE_CALORIES_BURNED",
                 "android.permission.health.WRITE_POWER",
+                "android.permission.health.WRITE_HEART_RATE",
             ),
             HealthConnectExport.allWritePermissions,
         )

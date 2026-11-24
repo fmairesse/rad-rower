@@ -199,6 +199,7 @@ internal class WorkoutRecorder(
             cadenceSpm = cadenceSpm,
             paceSPer500M = metric("paceSPer500M"),
             speedKmh = metric("speedKmh"),
+            heartBeatBpm = metric("heartRateBpm")?.toInt()?.takeIf { it > 0 },
             unvalidatedMetricsJson = unvalidatedMetrics.takeIf { it.length() > 0 }?.toString(),
         )
         val segmentType = when (sampleState) {

@@ -18,6 +18,7 @@ class RowerProtocolTest {
             this[11] = 1
             this[12] = 0xd2.toByte()
             this[13] = 4
+            this[17] = 132.toByte()
             this[21] = 0x2c
             this[22] = 1
             this[25] = 3
@@ -62,6 +63,7 @@ class RowerProtocolTest {
         assertEquals(1234, metrics["distanceM"])
         assertEquals(24, metrics["resistanceLevel"])
         assertEquals(3, metrics["sessionState"])
+        assertEquals(132, metrics["heartRateBpm"])
         assertEquals(300, metrics["elapsedS"])
         assertEquals(1.0, metrics["caloriesKcal"])
         assertEquals(85, metrics["averageWatts"])

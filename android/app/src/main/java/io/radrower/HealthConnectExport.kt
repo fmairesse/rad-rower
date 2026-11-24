@@ -6,6 +6,7 @@ import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSegment
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.PowerRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.metadata.Device
@@ -24,6 +25,7 @@ internal object HealthConnectExport {
         HealthPermission.getWritePermission(DistanceRecord::class),
         HealthPermission.getWritePermission(ActiveCaloriesBurnedRecord::class),
         HealthPermission.getWritePermission(PowerRecord::class),
+        HealthPermission.getWritePermission(HeartRateRecord::class),
     )
 
     // Health Connect guidance: at most 1000 records per write request.
@@ -49,6 +51,9 @@ internal object HealthConnectExport {
         }
         if (activeMetricSamples(workout, samples) { it.powerW }.isNotEmpty()) {
             add(HealthPermission.getWritePermission(PowerRecord::class))
+        }
+        if (heartRateSamples(workout, samples).isNotEmpty()) {
+            add(HealthPermission.getWritePermission(HeartRateRecord::class))
         }
     }
 
@@ -133,8 +138,27 @@ internal object HealthConnectExport {
                 metadata = metadata("radrower:${workout.id}:power"),
             )
         }
+        val heartRateSamples = heartRateSamples(workout, samples).map { (timestampEpochMs, bpm) ->
+            HeartRateRecord.Sample(Instant.ofEpochMilli(timestampEpochMs), bpm)
+        }
+        if (heartRateSamples.isNotEmpty()) {
+            records += HeartRateRecord(
+                startTime = start,
+                startZoneOffset = startOffset,
+                endTime = end,
+                endZoneOffset = endOffset,
+                samples = heartRateSamples,
+                metadata = metadata("radrower:${workout.id}:heart-rate"),
+            )
+        }
         return records
     }
+
+    // Health Connect only accepts 1..300 bpm.
+    private fun heartRateSamples(workout: Workout, samples: List<WorkoutSample>): Map<Long, Long> =
+        activeMetricSamples(workout, samples) { it.heartBeatBpm?.toDouble() }
+            .mapValues { it.value.toLong() }
+            .filterValues { it in 1..300 }
 
     suspend fun export(
         client: HealthConnectClient,
