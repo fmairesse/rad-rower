@@ -178,7 +178,7 @@ de la réponse dépend de la requête de poll (les écritures `17` et `18` diff�
 Avec `17`/`19`, la cadence vient de la trame `ff 11`.
 
 **Trame `ff 11`** : `ff 11`, 8 octets à 0, puis nombre de coups (octets 10–11),
-cadence (12), allure en s/500 m (13–14), deux octets non décodés (15, 16 : vus
+cadence (12), allure en s/500 m (13–14), deux octets initialement non décodés (15, 16 : vus
 `bd 00`, `be 00`, `07 01`, `09 01`), un octet à 0 (17), une somme de contrôle (18 :
 somme des octets 10 à 17 plus 0x2f, modulo 256 ; vérifiée sur 4 trames) et un
 octet à `ff` (19).
@@ -191,13 +191,13 @@ n’est pas imposée : même reconnaissance que dans le script Python. Les tests
 GATT et les essais d’interface utilisent des notifications synthétiques ;
 ils ne constituent pas une nouvelle validation matérielle du protocole.
 
-Autres champs du message de 50 octets, non décodés : trois compteurs égaux (corps
+Autres champs du message de 50 octets, initialement non décodés : trois compteurs égaux (corps
 20, 25, 29–30) qui augmentent d’environ 1 par seconde (temps ?), une valeur
 24 bits LE croissante (corps 34–36), un octet qui décroît lentement (corps 40).
 
-Prochaine expérience : décoder les champs restants (octets 15–16 de `ff 11`,
+Expérience prévue à l’époque : décoder les champs restants (octets 15–16 de `ff 11`,
 compteurs et valeur 24 bits du message de 50 octets) en les comparant à
-l’affichage du rameur (temps, calories…).
+l’affichage du rameur (temps, calories…). Les analyses ultérieures figurent plus bas.
 
 ## État du rameur et commande de démarrage (analyse du 2026-11-14)
 
@@ -319,10 +319,14 @@ Offsets du corps du message de 50 octets (`01 04 02 2e …`) :
 | 40 | puissance moyenne en W, sur le temps de marche | **fortement probable** : égale à la moyenne temporelle des octets 10 à ±3 W sur les sessions 2, 3 et 4 |
 | 45 | durée cumulée des pauses en s (le rameur se met en pause seul quand on arrête de ramer) | **probable** : 12 puis 24 s et 6 puis 12 s, pauses relevées dans les logs 2 et 4 |
 | 25 | état : 1, 2, 3, 4 comme avant ; vu **10** (0x0a) avant le start de `session-4`, juste au branchement, avec les restes d’une session précédente (temps 298 s sur 16 bits aux octets 30-31, calories ≈ 0,1) | **10 : hypothèse** : session arrêtée par le rameur après inactivité (voir ci-dessous) |
-| 19 | 1 au premier message de `session-1` (rameur juste branché, jamais démarré), 0 dans tous les autres messages (459 analysés) | **drapeau** : probablement « pas encore démarré depuis le branchement », effacé au premier start |
-| 20 | 1 depuis le branchement jusqu’au premier retour au repos (`0d` état 1), 0 ensuite, y compris pendant les sessions suivantes | **drapeau** : `session-1` (1 jusqu’à l’état 1 final), `session-2` (rameur déjà en marche à la connexion, 1 jusqu’à l’état 1 final), `session-3` et `session-4` (toujours 0) ; hypothèse : « aucune session terminée depuis le branchement » |
+| 17 | rythme cardiaque, en battements par minute | **validé par l’utilisateur le 2026-11-24** après affichage de l’octet brut dans l’application web ; méthode et conditions de comparaison non détaillées. La signification de 0 reste à établir |
+| 18 | valeur nulle sur les 459 messages antérieurs ; non nulle dans `bugreport/bleak-202611242259.log` | rôle inconnu, non confirmé par la validation de l’offset 17 |
+| 19–20 | valaient 0 ou 1 dans les sessions antérieures, avec des changements liés à l’historique ; prennent d’autres valeurs dans `bleak-202611242259.log` | rôle inconnu ; les hypothèses initiales de simples drapeaux ne suffisent pas à expliquer le nouveau log |
 | 16, 38-39, 42 | constants sur 459 messages, 3 résistances différentes : `46` (70), `2c 01` (300), `b4` (180) | inconnu ; peut-être la configuration du rameur ou de l’utilisateur (hypothèse sans preuve) |
-| 14-15, 17-18, 23-24, 28-29, 32-33, 37, 41, 43-44, 46-48 | toujours 0 sur 459 messages (les offsets 46-48 contiennent les coups et la cadence du 750R chez QZ) | inutilisés avec ce poll, ou jamais activés |
+| 14-15, 23-24, 28-29, 32-33, 37, 41, 43-44, 46-48 | toujours 0 sur 459 messages (les offsets 46-48 contiennent les coups et la cadence du 750R chez QZ) | inutilisés avec ce poll, ou jamais activés |
+
+L’application web affiche l’octet 17 sous « Heart rate » en bpm, y compris 0
+avec un avertissement, sans l’enregistrer dans les séances web ni l’exporter.
 
 `ff 11`, octets 15-16 (u16 LE) : allure moyenne en s/500 m, désormais **fortement
 confirmée par la télémétrie**. Dans `bugreport/bleak-202611242249.log`, plusieurs
@@ -386,7 +390,7 @@ messages de 35 octets (`session-1`, 22:01:32 et 22:03:20) contiennent
 36 octets) contiennent des identifiants du matériel (numéro de série, version) :
 ne pas les versionner.
 
-**Non établi** : le rôle des octets 16, 38-39, 42 et des messages `0c`, la confirmation du sens des drapeaux 19 et 20,
+**Non établi** : le rôle des octets 16, 18–20, 38-39, 42 et des messages `0c`,
 la valeur 10 de l’état (hypothèse ci-dessous), l’effet de chaque trame prise
 isolément (par exemple si le `17` avant `0d` est nécessaire) et le comportement
 d’un arrêt depuis l’état 2 sans pause préalable.

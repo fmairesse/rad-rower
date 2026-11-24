@@ -127,8 +127,14 @@ Un verrou d'écran est demandé pendant une séance active, avec libération en
 pause ou à la déconnexion ; les transitions sont testées avec des simulations.
 L’affichage a été vérifié dans un navigateur avec des notifications simulées,
 y compris l’absence de Web Bluetooth, l’échec du CDN et les valeurs périmées.
-**La connexion web au vrai rameur n’a pas encore été testée.**
+Le 2026-11-24, l’utilisateur a confirmé que la valeur de l’offset 17 affichée
+par le web était correcte ; les autres aspects de la connexion web au rameur
+restent à vérifier.
 Conditions de lancement et limites : [guide web](../web/README.md).
+L’application web affiche l’octet 17 du message de 50 octets comme rythme
+cardiaque en bpm, sans l’enregistrer ni l’exporter. L’utilisateur a validé
+cette interprétation ; la signification de la valeur 0 reste inconnue et
+l’affichage signale cette incertitude.
 
 `bleak/04-start-session.py` rejoue le démarrage de session d’iFit (message `17`
 puis `0d` état 2) d’après l’analyse de `btsnoop_hci-start.log`. Par défaut c’est
@@ -164,11 +170,10 @@ notes de protocole.
   Le résumé conserve les maxima des compteurs cumulatifs, la puissance moyenne
   rapportée, la cadence moyenne échantillonnée et l’allure/vitesse calculées;
   les trames de fin remettant les compteurs à zéro ne les écrasent pas.
-  Les échantillons temps réel sont conservés avec les métriques validées ; le
-  taux calorique dérivé et `averagePace` restent dans `unvalidatedMetricsJson`.
-  L’interprétation d’`averagePace` est fortement appuyée par la télémétrie, mais
-  n’a pas encore été comparée simultanément à la console. Les moyennes calculées
-  sont omises pour les séances partielles.
+  Les échantillons temps réel conservent notamment le taux calorique dérivé et
+  `averagePace` dans leurs métriques flexibles. L’interprétation d’`averagePace`
+  est fortement appuyée par la télémétrie ; la console ne l’affiche pas. Les
+  moyennes calculées sont omises pour les séances partielles.
   `web/sessions.test.js` couvre le cycle et les erreurs de stockage. IndexedDB,
   la persistance après rechargement et `synced` ont été vérifiés dans le navigateur
   avec des données et réponses Google simulées.
@@ -202,8 +207,8 @@ notes de protocole.
 ## Hypothèses et inconnues
 
 - Le sens des échanges d’init (`08`, `0a`, `2c`, `17`) est inconnu.
-- Champs non décodés ou de sens incertain : offset 16 du corps de 50 octets,
-  offsets 38–39 et 42 (constants), signification des drapeaux 19–20, messages
+- Champs non décodés ou de sens incertain : offsets 16 et 18–20 du corps de 50 octets,
+  offsets 38–39 et 42 (constants), messages
   `0c` et délai avant l’état 10. Les octets 15–16 de `ff 11` sont interprétés
   comme l’allure moyenne et fortement confirmés par le log du 2026-11-24. Les
   offsets 46–48 du message de 50 octets (coups, cadence du 750R chez QZ) restent
@@ -221,7 +226,16 @@ Aucun.
 ## Prochaine étape
 
 Distance : décodage confirmé en direct (`07-distance.py`) ; l’écart de 1,6 des relevés de
-`session-4` correspond à 1,609 (km → miles) : console en miles à ce moment (confirmé). L’allure moyenne de `ff 11` est fortement confirmée par le log du 2026-11-24 en la comparant au temps et à la distance BLE ; la console ne l’affiche pas. `03-telemetry.py` affiche les autres champs qui restent à vérifier en direct sur le rameur (temps, calories, cals/hr calculées, puissance moyenne, durée de pause). Restent inconnus : offset 16 du corps de 50 octets, offsets 38-39 et 42 (constants) ; sens des drapeaux 19 et 20, messages `0c`, durée d’inactivité avant l’état 10 (probable fin automatique de session). Ensuite, chercher à simplifier l’init
+`session-4` correspond à 1,609 (km → miles) : console en miles à ce moment
+(confirmé). L’allure moyenne de `ff 11` est fortement confirmée par le log du
+2026-11-24 en la comparant au temps et à la distance BLE ; la console ne l’affiche
+pas. La valeur cardiaque de l’offset 17 a été validée par l’utilisateur ;
+étudier le sens de 0 et de l’offset 18. `03-telemetry.py` affiche les autres champs
+qui restent à vérifier en direct sur le rameur (temps, calories, cals/hr
+calculées, puissance moyenne, durée de pause). Restent inconnus : offsets 16 et
+19–20 du corps de 50 octets, offsets 38–39 et 42 (constants), messages `0c`,
+durée d’inactivité avant l’état 10 (probable fin automatique de session).
+Ensuite, chercher à simplifier l’init
 et les messages par essais, puis intégrer dans l’application Android et tester
 la connexion, les métriques et les commandes de `web/` sur le vrai rameur.
 Ne pas envoyer de commande modifiant le rameur
