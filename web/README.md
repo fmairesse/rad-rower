@@ -62,9 +62,9 @@ Reconnection is manual; the page never reconnects or selects a device silently.
 
 The page displays power, distance, resistance, cadence, stroke count, pace,
 speed, elapsed time, calories, estimated calories per hour, average power,
-paused time and average pace. Metric keys carry their units: `powerW`,
+paused time, average pace and heart rate. Metric keys carry their units: `powerW`,
 `distanceM`, `resistanceLevel`, `cadenceSpm`, `strokesCount`, `paceSPer500M`,
-`speedKmh`, `elapsedS`, and `caloriesKcal`. Speed is `1800 / paceSPer500M`;
+`speedKmh`, `elapsedS`, `caloriesKcal`, and `heartRateBpm`. Speed is `1800 / paceSPer500M`;
 calories per hour is an empirical estimate from power, unavailable at zero
 power. `paused`, `averageWatts`, and `caloriesPerHour` remain provisional
 interpretations. The live `averagePace` is interpreted as cumulative elapsed
@@ -82,11 +82,16 @@ use nearby samples. The rower console does not display average pace, so there
 is no direct console value for comparison.
 Some values may temporarily be unavailable during a pause; the page does not
 reconstruct cumulative distance or calories for display from earlier readings.
+The "Heart rate" card displays the unsigned byte at offset 17 of the 50-byte
+message in bpm. The user confirmed the displayed value as heart rate on
+2026-11-24; the comparison method and conditions were not recorded. Zero is
+displayed with a warning because its meaning remains unknown. Heart rate is
+not saved in workout samples or exported.
 
-- [`protocol.js`](protocol.js) ports the exact initialization, poll messages,
-  reassembly, resistance mapping, and decoding from
+- [`protocol.js`](protocol.js) ports the initialization, poll messages,
+  reassembly, resistance mapping, and known telemetry decoding from
   [`rower.py`](../bleak/rower.py) and
-  [`03-telemetry.py`](../bleak/03-telemetry.py).
+  [`03-telemetry.py`](../bleak/03-telemetry.py), and decodes heart rate.
 - [`rower.js`](rower.js) subscribes to notifications, performs the 25 setup
   writes with ATT response, waits for notification silence (150 ms, up to
   1.5 s after each setup message), and alternates **complete** `17`/`19`

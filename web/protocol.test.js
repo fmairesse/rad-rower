@@ -71,7 +71,7 @@ test("reassembles telemetry, ignores stale header padding and checks checksum", 
   const result = assembler.feed(frames.at(-1));
   assert.equal(result.checksumOk, true);
   assert.deepEqual(decodeMessage(result.body), { powerW: 300, distanceM: 1234, resistanceLevel: 24,
-    sessionState: 0, elapsedS: 0, caloriesKcal: 0, averageWatts: 0, paused: 0, caloriesPerHour: 1148 });
+    heartRateBpm: 0, sessionState: 0, elapsedS: 0, caloriesKcal: 0, averageWatts: 0, paused: 0, caloriesPerHour: 1148 });
   frames[1][12] ^= 1;
   let corrupted;
   for (const frame of frames) corrupted = assembler.feed(frame);
@@ -132,7 +132,23 @@ test("handles unset, unknown and all validated resistance encodings without inve
   });
   body.fill(0xff, 10, 18);
   assert.deepEqual(decodeMessage(body), { powerW: null, distanceM: null, resistanceLevel: null,
-    sessionState: null, elapsedS: null, caloriesKcal: null, averageWatts: null, paused: null, caloriesPerHour: null });
+    sessionState: null, elapsedS: null, caloriesKcal: null, averageWatts: null, paused: null,
+    caloriesPerHour: null, heartRateBpm: null });
+});
+
+test("decodes heart rate from 50-byte telemetry without treating zero as unavailable", () => {
+  const body = telemetryBody();
+  body[16] = 60;
+  body[17] = 85;
+  body[18] = 84;
+  assert.equal(decodeMessage(body).heartRateBpm, 85);
+  body[17] = 0;
+  assert.equal(decodeMessage(body).heartRateBpm, 0);
+
+  const alternate = new Uint8Array(52);
+  alternate.set(body);
+  alternate[3] = 0x30;
+  assert.equal(Object.hasOwn(decodeMessage(alternate), "heartRateBpm"), false);
 });
 
 test("decodes session telemetry and average pace using the Python offsets", () => {

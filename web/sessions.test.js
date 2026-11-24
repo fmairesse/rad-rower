@@ -69,6 +69,18 @@ test("summarizes active-session averages and retains unverified sample fields", 
   assert.equal(samples[1].metrics.paceSPer500M, 150);
 });
 
+test("does not save heart rate in workout samples", async () => {
+  const { recorder, sessions, samples } = fixture();
+  recorder.record({ sessionState: 2, elapsedS: 0, heartRateBpm: 85 });
+  recorder.record({ powerW: 100, heartRateBpm: 0 });
+  await recorder.pending;
+  assert.equal("heartRateBpm" in [...sessions.values()][0].metrics, false);
+  assert.deepEqual(samples.map((sample) => sample.metrics), [
+    { sessionState: 2, elapsedS: 0 },
+    { powerW: 100 },
+  ]);
+});
+
 test("disconnect preserves interrupted sessions, recovery handles a closed tab", async () => {
   const { recorder, sessions } = fixture();
   recorder.record({ sessionState: 3, elapsedS: 50 });
