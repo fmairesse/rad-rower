@@ -324,10 +324,17 @@ Offsets du corps du message de 50 octets (`01 04 02 2e …`) :
 | 16, 38-39, 42 | constants sur 459 messages, 3 résistances différentes : `46` (70), `2c 01` (300), `b4` (180) | inconnu ; peut-être la configuration du rameur ou de l’utilisateur (hypothèse sans preuve) |
 | 14-15, 17-18, 23-24, 28-29, 32-33, 37, 41, 43-44, 46-48 | toujours 0 sur 459 messages (les offsets 46-48 contiennent les coups et la cadence du 750R chez QZ) | inutilisés avec ce poll, ou jamais activés |
 
-`ff 11`, octets 15-16 (u16 LE) : allure moyenne en s/500 m, **fortement probable**.
-Elle reste figée en pause alors que l’allure instantanée tombe à 0 et vaut
-500 × temps / distance de l’octet 12 à quelques secondes près (113 contre 113,
-144 contre 142 dans `session-4`).
+`ff 11`, octets 15-16 (u16 LE) : allure moyenne en s/500 m, désormais **fortement
+confirmée par la télémétrie**. Dans `bugreport/bleak-202611242249.log`, plusieurs
+relevés rapprochés correspondent à `500 × temps / distance` : 86 s et 155 m
+donnent 277 s (lu 4:37), 105 s et 225 m donnent 233 s (3:53), 126 s et 303 m
+donnent 208 s (3:28), et 138 s et 349 m donnent 198 s (3:18). La trame `ff 11`
+arrive environ 0,5 s après le message de 50 octets, et des trames `ff 11`
+identiques peuvent être répétées tandis que le temps et la distance continuent
+d’avancer ; il faut donc comparer des relevés rapprochés. La correspondance
+confirme l’interprétation du champ comme le quotient du temps écoulé par la
+distance. La console ne présente pas d’affichage de l’allure moyenne pour une
+comparaison directe.
 
 **Distance : décodage confirmé.** Octets 12-13 (u16 LE), en mètres. Comparaison en
 direct avec la console le 2026-11-14 (`07-distance.py`, valeurs « cohérentes » selon

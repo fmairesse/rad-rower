@@ -66,9 +66,20 @@ paused time and average pace. Metric keys carry their units: `powerW`,
 `distanceM`, `resistanceLevel`, `cadenceSpm`, `strokesCount`, `paceSPer500M`,
 `speedKmh`, `elapsedS`, and `caloriesKcal`. Speed is `1800 / paceSPer500M`;
 calories per hour is an empirical estimate from power, unavailable at zero
-power. `paused`, `averageWatts`, `caloriesPerHour`, and the live `averagePace`
-remain provisional interpretations. Calculated session summaries use
+power. `paused`, `averageWatts`, and `caloriesPerHour` remain provisional
+interpretations. The live `averagePace` is interpreted as cumulative elapsed
+time divided by distance; a Bleak capture supports this interpretation.
+Calculated session summaries use
 `averageCadenceSpm`, `averageSpeedKmh`, and `averagePaceSPer500M`.
+One live observation displayed 3:16/500 m for a workout showing 1:01 and
+153 m; those elapsed-time and distance values imply 3:19.3/500 m, so a roughly
+one-second sampling difference could explain the discrepancy; that observation
+was inconclusive on its own. A later capture
+(`bugreport/bleak-202611242249.log`) had multiple `ff 11` values matching
+`500 × elapsed time / distance` to within one second per 500 m.
+Because the `ff 11` and 50-byte messages arrive at different times, comparisons
+use nearby samples. The rower console does not display average pace, so there
+is no direct console value for comparison.
 Some values may temporarily be unavailable during a pause; the page does not
 reconstruct cumulative distance or calories for display from earlier readings.
 

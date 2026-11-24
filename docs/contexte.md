@@ -1,6 +1,6 @@
 # Contexte du projet
 
-Dernière mise à jour : 2026-11-23.
+Dernière mise à jour : 2026-11-24.
 
 ## Objectif
 
@@ -110,6 +110,10 @@ notifications en messages et décode les métriques. Validés par l’utilisateu
 le 2026-11-14 après un essai réel : puissance (W), distance (m), résistance
 (`unset` tant qu’elle n’a pas été réglée), cadence
 (coups/min), nombre de coups, allure (s/500 m) et vitesse (trame `ff 11`).
+Le log réel `bugreport/bleak-202611242249.log` confirme fortement que les
+octets 15–16 de `ff 11` sont l’allure moyenne : plusieurs relevés concordent
+avec `500 × temps écoulé / distance`. La console n’affiche pas cette valeur ;
+les deux types de messages BLE arrivent à des instants distincts.
 
 `web/` propose un tableau de bord Vue 3 (CDN, sans projet Node.js), installable
 comme PWA avec cache du shell hors ligne après une première visite en ligne.
@@ -159,10 +163,12 @@ notes de protocole.
   IndexedDB, avec `synced: false`, pauses/reprises, fin et interruption.
   Le résumé conserve les maxima des compteurs cumulatifs, la puissance moyenne
   rapportée, la cadence moyenne échantillonnée et l’allure/vitesse calculées;
-  les trames de fin remettant les compteurs à zéro ne les écrasent pas. Les
-  échantillons temps réel restent stockés, sauf le taux calorique dérivé et le
-  champ `averagePace` non vérifié. Les moyennes calculées sont omises pour les
-  séances partielles.
+  les trames de fin remettant les compteurs à zéro ne les écrasent pas.
+  Les échantillons temps réel sont conservés avec les métriques validées ; le
+  taux calorique dérivé et `averagePace` restent dans `unvalidatedMetricsJson`.
+  L’interprétation d’`averagePace` est fortement appuyée par la télémétrie, mais
+  n’a pas encore été comparée simultanément à la console. Les moyennes calculées
+  sont omises pour les séances partielles.
   `web/sessions.test.js` couvre le cycle et les erreurs de stockage. IndexedDB,
   la persistance après rechargement et `synced` ont été vérifiés dans le navigateur
   avec des données et réponses Google simulées.
@@ -196,9 +202,12 @@ notes de protocole.
 ## Hypothèses et inconnues
 
 - Le sens des échanges d’init (`08`, `0a`, `2c`, `17`) est inconnu.
-- Champs non décodés : octets 15–16 de la trame `ff 11`, compteurs et valeur
-  24 bits du message de 50 octets. Les offsets 46–48 de ce message (coups,
-  cadence du 750R chez QZ) restent à 0 avec le poll `17`/`19`.
+- Champs non décodés ou de sens incertain : offset 16 du corps de 50 octets,
+  offsets 38–39 et 42 (constants), signification des drapeaux 19–20, messages
+  `0c` et délai avant l’état 10. Les octets 15–16 de `ff 11` sont interprétés
+  comme l’allure moyenne et fortement confirmés par le log du 2026-11-24. Les
+  offsets 46–48 du message de 50 octets (coups, cadence du 750R chez QZ) restent
+  à 0 avec le poll `17`/`19`.
 - L’état du rameur suit les écritures `ff 0d …` d’iFit : 1 repos, 2 en cours,
   3 pause, 4 terminé (octet 21 du message de 50 octets avec le poll d’iFit,
   octet 25 avec le nôtre). Start, pause, reprise, fin et retour au repos ont été envoyés par `05-start-pause-stop.py` et validés.
@@ -212,11 +221,7 @@ Aucun.
 ## Prochaine étape
 
 Distance : décodage confirmé en direct (`07-distance.py`) ; l’écart de 1,6 des relevés de
-`session-4` correspond à 1,609 (km → miles) : console en miles à ce moment (confirmé). Les autres
-champs sont décodés (voir les notes de protocole) ; `03-telemetry.py` les affiche
-et reste à vérifier en direct sur le rameur (temps, calories, cals/hr calculées,
-puissance moyenne, durée de pause, allure moyenne). Restent inconnus : octets 16,
-38-39, 42 (constants) ; 19 et 20 sont des drapeaux de l’historique depuis le branchement, messages `0c`, durée d’inactivité avant l’état 10 (probable fin automatique de session). Ensuite, chercher à simplifier l’init
+`session-4` correspond à 1,609 (km → miles) : console en miles à ce moment (confirmé). L’allure moyenne de `ff 11` est fortement confirmée par le log du 2026-11-24 en la comparant au temps et à la distance BLE ; la console ne l’affiche pas. `03-telemetry.py` affiche les autres champs qui restent à vérifier en direct sur le rameur (temps, calories, cals/hr calculées, puissance moyenne, durée de pause). Restent inconnus : offset 16 du corps de 50 octets, offsets 38-39 et 42 (constants) ; sens des drapeaux 19 et 20, messages `0c`, durée d’inactivité avant l’état 10 (probable fin automatique de session). Ensuite, chercher à simplifier l’init
 et les messages par essais, puis intégrer dans l’application Android et tester
 la connexion, les métriques et les commandes de `web/` sur le vrai rameur.
 Ne pas envoyer de commande modifiant le rameur
