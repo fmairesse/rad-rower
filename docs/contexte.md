@@ -84,6 +84,15 @@ tests cover interpolation, pauses, resets, calorie records and the absence of
 speed records. The current Health Connect layout still needs device and
 downstream-app validation.
 
+On 2026-11-28, the user confirmed that doubled distances in Strava and
+Intervals.icu were caused by Google Fit writing back records read from Health
+Connect; revoking Google Fit's write permissions resolved the issue. For the
+affected workout, Radrower's local total and the Health Connect aggregate agreed,
+while Strava's original FIT contained a doubled total. Health Connect
+[deduplicates overlapping activity data in aggregates](https://developer.android.com/health-and-fitness/health-connect/aggregate-data#aggregate-data-affected-by-user-selected-apps-priorities),
+so a correct aggregate does not rule out duplicate records from different apps.
+Synthetic exports with and without heart rate did not reproduce the doubling.
+
 The user no longer wants to tailor Health Connect exports to Strava and reports
 that the earlier D2 speed-series experiment worked with Intervals.icu. On
 2026-11-19, synthetic I1 was inserted on the connected phone as a 10-minute

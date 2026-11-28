@@ -12,7 +12,7 @@ On Android 12 and newer, grant the nearby-devices permissions. On Android 11
 and earlier, Bluetooth scanning requires location permission and may require
 location services to be enabled. Bluetooth itself must also be enabled.
 At launch, the app requests the applicable Bluetooth permissions, followed by
-all four Health Connect write permissions when Health Connect is available.
+all five Health Connect write permissions when Health Connect is available.
 If Health Connect is unavailable, install or update it before exporting. A
 denied Health Connect permission can be requested again when reopening the app,
 or changed in Health Connect settings; local recording does not depend on it.
@@ -83,8 +83,8 @@ shows whether each eligible workout is exported or pending; other workouts
 are not eligible. Radrower writes an
 indoor rowing exercise session, active calories when available,
 one-second distance records derived from the rower's cumulative counter, and a
-timestamped power record when measured samples are available. The session
-includes the stored rowing and pause segments; zero-duration segments are
+timestamped power and heart-rate records when measured samples are available.
+The session includes the stored rowing and pause segments; zero-duration segments are
 omitted because Health Connect requires a positive duration.
 Distance is linearly interpolated between saved counter readings at one-second
 boundaries during active stretches. Counter decreases and pause readings are
@@ -92,8 +92,9 @@ ignored; the final interval in a stretch can be shorter than one second.
 Only positive distance intervals are written, so sparse readings or counter
 plateaus can leave some seconds without a record. The exported distance series
 may differ from the stored summary total. Speed records and exercise laps are
-not exported. Only active-session power samples are exported; pause, missing
-and invalid samples are omitted. Other raw telemetry is not exported.
+not exported. Only active-session power and heart-rate samples are exported;
+pause, missing and invalid samples are omitted. Other raw telemetry is not
+exported.
 Radrower does not read Health Connect data.
 WorkManager persists each export independently of the app's UI, so it can run
 after the app is closed and retry failures with increasing delays. Android
@@ -110,6 +111,11 @@ exports may be stopped and retried.
 Before re-exporting a workout exported with an older version, remove its old
 Radrower data in Health Connect. Old distance records are not removed
 automatically and would otherwise duplicate distance.
+
+Google Fit can write back records it reads from Health Connect, duplicating
+distance in exports through Health Sync. The user confirmed that revoking
+Google Fit's Health Connect write permissions resolved this issue. This also
+prevents Google Fit from writing its own data to Health Connect.
 
 Health Connect must be installed and available on the device. A synthetic
 export was written to Health Connect on an emulator, and the I1 synthetic
