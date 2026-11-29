@@ -71,8 +71,6 @@ internal data class WorkoutSample(
     val speedKmh: Double? = null,
     val unvalidatedMetricsJson: String? = null,
     val heartBeatBpm: Int? = null,
-    // Marks the first sample after a connection gap to prevent interpolation across missing data.
-    @ColumnInfo(defaultValue = "0") val gapBefore: Boolean = false,
 )
 
 @Entity(
@@ -165,7 +163,7 @@ internal abstract class WorkoutDao {
     }
 }
 
-@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 4, exportSchema = true)
+@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 5, exportSchema = true)
 internal abstract class WorkoutDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
 
@@ -188,9 +186,40 @@ internal abstract class WorkoutDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE samples_new (
+                        workoutId TEXT NOT NULL, sequence INTEGER NOT NULL,
+                        timestampEpochMs INTEGER NOT NULL, offsetS INTEGER NOT NULL,
+                        sessionState INTEGER NOT NULL, powerW REAL, distanceM REAL,
+                        resistanceLevel INTEGER NOT NULL, elapsedS REAL, caloriesKcal REAL,
+                        strokesCount REAL, cadenceSpm REAL, paceSPer500M REAL, speedKmh REAL,
+                        unvalidatedMetricsJson TEXT, heartBeatBpm INTEGER,
+                        PRIMARY KEY(workoutId, sequence),
+                        FOREIGN KEY(workoutId) REFERENCES workouts(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """)
+                db.execSQL("""
+                    INSERT INTO samples_new (
+                        workoutId, sequence, timestampEpochMs, offsetS, sessionState, powerW,
+                        distanceM, resistanceLevel, elapsedS, caloriesKcal, strokesCount,
+                        cadenceSpm, paceSPer500M, speedKmh, unvalidatedMetricsJson, heartBeatBpm
+                    )
+                    SELECT workoutId, sequence, timestampEpochMs, offsetS, sessionState, powerW,
+                        distanceM, resistanceLevel, elapsedS, caloriesKcal, strokesCount,
+                        cadenceSpm, paceSPer500M, speedKmh, unvalidatedMetricsJson, heartBeatBpm
+                    FROM samples
+                """)
+                db.execSQL("DROP TABLE samples")
+                db.execSQL("ALTER TABLE samples_new RENAME TO samples")
+                db.execSQL("CREATE INDEX index_samples_workoutId ON samples(workoutId)")
+            }
+        }
+
         fun create(context: Context): WorkoutDatabase =
             Room.databaseBuilder(context.applicationContext, WorkoutDatabase::class.java, "workouts.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

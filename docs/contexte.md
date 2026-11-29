@@ -1,6 +1,6 @@
 # Contexte du projet
 
-Dernière mise à jour : 2026-11-24.
+Dernière mise à jour : 2026-11-29.
 
 ## Objectif
 
@@ -18,9 +18,12 @@ emulator; device behavior remains to be verified. See `WorkoutHistoryScreenTest.
 `WorkoutPersistenceTest.kt` and `android/README.md`.
 
 Android now uses a foreground service for the BLE connection and workout
-recording, with bounded reconnection and gap-aware persistence and export.
-The activity no longer disconnects when stopped. Unit tests cover reconnection
-timing and gap-aware export; instrumented tests cover Room continuity on an
+recording, with bounded reconnection and segments separated at connection gaps.
+Room migration 4 to 5 removes the sample gap marker while preserving samples;
+the persistence tests passed on an Android 16 emulator. Distance export
+interpolates across gaps and may misrepresent the distribution. The activity
+no longer disconnects when stopped. Unit tests cover reconnection timing and
+distance export; instrumented tests cover Room continuity on an
 Android 16 emulator. The service lifecycle, permissions, reconnection and stop
 commands have not yet been validated on a real device and rower. See D012,
 `RowerTrackingTest.kt`, `WorkoutPersistenceTest.kt` and `android/README.md`.

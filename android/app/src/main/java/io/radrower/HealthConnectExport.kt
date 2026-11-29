@@ -34,7 +34,7 @@ internal object HealthConnectExport {
     private const val MAX_RECORDS_PER_INSERT = 1_000
 
     // Bumped when the distance record layout changes so that re-exports overwrite older records.
-    private const val DISTANCE_RECORD_VERSION = 7L
+    private const val DISTANCE_RECORD_VERSION = 8L
     private const val EXERCISE_RECORD_VERSION = 4L
 
     fun isEligible(workout: Workout): Boolean =
@@ -192,7 +192,6 @@ internal object HealthConnectExport {
         var current: MutableList<DistancePoint>? = null
         for (sample in samples.sortedBy { it.sequence }) {
             val (workoutId, _, timestampEpochMs, offsetS, sessionState1, _, distanceM) = sample
-            if (sample.gapBefore) current = null
             sessionState = sessionState1
             if (sessionState != SessionState.IN_PROGRESS.code) current = null
             if (sessionState != SessionState.IN_PROGRESS.code ||

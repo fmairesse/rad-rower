@@ -94,9 +94,10 @@ After an unexpected process termination, unfinished workouts are marked
 interrupted on the next launch. A workout first observed in progress without a preceding idle
 state is marked **partial**; a session started after the app observed idle is
 not partial even if its first active reading arrives a few seconds later.
-No measurements are inferred for missing intervals; a sudden shutdown may lose
-pending writes. Storage errors are displayed on the dashboard. Android's
-configured app backup behavior also applies to the database.
+No measurements are recorded during missing intervals, though distance may be
+interpolated across them on export. A sudden shutdown may lose pending writes.
+Storage errors are displayed on the dashboard. Android's configured app backup
+behavior also applies to the database.
 
 The **Export to Health Connect** switch in **Workout history** controls
 automatic export. It is enabled by default, including after an update, and
@@ -115,8 +116,9 @@ The session includes the stored rowing and pause segments; zero-duration segment
 omitted because Health Connect requires a positive duration.
 Distance is linearly interpolated between saved counter readings at one-second
 boundaries during active stretches. Counter decreases and pause readings are
-ignored; no distance is interpolated across a connection gap. The final
-interval in a stretch can be shorter than one second.
+ignored. Distance is also interpolated across a connection gap when valid
+active readings bracket it; its distribution during the gap is an assumption
+and can be wrong. The final interval in a stretch can be shorter than one second.
 Only positive distance intervals are written, so sparse readings or counter
 plateaus can leave some seconds without a record. The exported distance series
 may differ from the stored summary total. Speed records and exercise laps are
@@ -189,7 +191,8 @@ The dashboard and history observe three activity-scoped ViewModels:
 `RowerViewModel` forwards actions to the service, `WorkoutHistoryViewModel` observes saved
 workouts and storage errors, and `ExportViewModel` coordinates export settings.
 The activity handles permissions and the screen-on flag; it does not own the
-connection. Database version 4 adds a gap marker to samples via migration.
+connection. Database version 5 removes the version 4 sample gap marker while
+preserving recorded samples via migration.
 Background service behavior and actual reconnection still require validation
 on a device with the rower.
 

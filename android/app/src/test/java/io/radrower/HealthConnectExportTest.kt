@@ -125,7 +125,7 @@ class HealthConnectExportTest {
         assertEquals(55.0, distances.sumOf { it.distance.inMeters }, 1e-9)
         assertEquals("radrower:workout:distance", distances.first().metadata.clientRecordId)
         assertEquals("radrower:workout:distance:4", distances.last().metadata.clientRecordId)
-        assertTrue(distances.all { it.metadata.clientRecordVersion == 7L })
+        assertTrue(distances.all { it.metadata.clientRecordVersion == 8L })
     }
 
     @Test
@@ -154,19 +154,31 @@ class HealthConnectExportTest {
     }
 
     @Test
-    fun doesNotInterpolateDistanceAcrossConnectionGaps() {
+    fun interpolatesDistanceAcrossConnectionGaps() {
         val samples = listOf(
             sample(0, 0, distanceM = 0.0),
             sample(1, 1_000, distanceM = 10.0),
-            sample(2, 5_000, distanceM = 50.0).copy(gapBefore = true),
+            sample(2, 5_000, distanceM = 50.0),
             sample(3, 6_000, distanceM = 60.0),
         )
         val distances = HealthConnectExport.records(workout(), samples).filterIsInstance<DistanceRecord>()
         assertEquals(
-            listOf(start to start + 1_000, start + 5_000 to start + 6_000),
+            (0L until 6L).map { start + it * 1_000 to start + (it + 1) * 1_000 },
             distances.map { it.startTime.toEpochMilli() to it.endTime.toEpochMilli() },
         )
-        assertEquals(20.0, distances.sumOf { it.distance.inMeters }, 1e-9)
+        assertEquals(List(6) { 10.0 }, distances.map { it.distance.inMeters })
+    }
+
+    @Test
+    fun requiresDistancePermissionWhenOnlyIntervalCrossesGap() {
+        val samples = listOf(
+            sample(0, 0, distanceM = 0.0),
+            sample(1, 5_000, distanceM = 10.0),
+        )
+
+        assertEquals(10.0, HealthConnectExport.records(workout(), samples)
+            .filterIsInstance<DistanceRecord>().sumOf { it.distance.inMeters }, 1e-9)
+        assertTrue("android.permission.health.WRITE_DISTANCE" in HealthConnectExport.permissionsFor(workout(), samples))
     }
 
     @Test

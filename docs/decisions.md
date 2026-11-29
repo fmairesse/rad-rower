@@ -140,7 +140,7 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
   Interpolate cumulative distance at one-second boundaries between valid
   readings, with a possibly shorter final interval per stretch; omit intervals
   with no positive distance. Distance client IDs are stable by interval and
-  the record version is 7. The exercise session version is 4. Old records from
+  the record version is 8. The exercise session version is 4. Old records from
   earlier exports are not deleted automatically, so remove old Radrower data
   before re-exporting to avoid duplicate distance.
 - Background export (2026-11-23): WorkManager queues one unique task per
@@ -241,9 +241,11 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
   an unsuccessful attempt, only the connection button starts a new attempt.
 - Resume a workout after a gap only when its active/paused state and comparable
   counters are consistent. This is a heuristic, not a verified session ID.
-  Persist gap boundaries, omit segments and distance interpolation across them,
-  and retain the reported cumulative totals. Room migration 3 to 4 preserves
-  existing samples and adds a gap marker.
+  Persist gap boundaries, omit segments across them, and retain the reported
+  cumulative totals. Distance export interpolates across gaps between valid
+  active readings, accepting that the distribution may be inaccurate. Room
+  migration 4 to 5 removes the sample gap marker while preserving samples;
+  migration 3 to 4 remains available for older databases.
 - The screen and notification stop action attempt to stop the rower, finish the
   local workout and stop the service, even without confirmation. Report an
   unconfirmed rower stop. Existing short-workout and export eligibility rules

@@ -103,12 +103,12 @@ class WorkoutPersistenceTest {
         assertEquals(segments, database.workouts().segments(workout.id))
     }
 
-    @Test fun migratesExistingWorkoutsAsExported() = runBlocking {
+    private fun createOldDatabase(version: Int): SQLiteDatabase {
         database.close()
         context.deleteDatabase(name)
         val schema = JSONObject(
             InstrumentationRegistry.getInstrumentation().context.assets
-                .open("io.radrower.WorkoutDatabase/1.json").bufferedReader().use { it.readText() },
+                .open("io.radrower.WorkoutDatabase/$version.json").bufferedReader().use { it.readText() },
         ).getJSONObject("database")
         val raw = SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name), null)
         val entities = schema.getJSONArray("entities")
@@ -123,17 +123,62 @@ class WorkoutPersistenceTest {
         }
         val setup = schema.getJSONArray("setupQueries")
         for (i in 0 until setup.length()) raw.execSQL(setup.getString(i))
+        raw.version = version
+        return raw
+    }
+
+    @Test fun migratesExistingWorkoutsAsExported() = runBlocking {
+        val raw = createOldDatabase(1)
         raw.execSQL(
             """INSERT INTO workouts (id, startedAtEpochMs, startedOffsetS, lastSampleAtEpochMs,
                 lastSampleOffsetS, status, partial, sampleCount, activeMs, cadenceTotalSpm, cadenceSampleCount)
                 VALUES ('old', 100, 0, 200, 0, 'completed', 0, 0, 0, 0, 0)""",
         )
-        raw.version = 1
         raw.close()
         database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
-            .addMigrations(WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3, WorkoutDatabase.MIGRATION_3_4).build()
+            .addMigrations(
+                WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3,
+                WorkoutDatabase.MIGRATION_3_4, WorkoutDatabase.MIGRATION_4_5,
+            ).build()
         assertTrue(database.workouts().workout("old")!!.exported)
         assertTrue(database.workouts().pendingExports().isEmpty())
+    }
+
+    @Test fun migrationRemovesGapMarkerWithoutLosingSamples() = runBlocking {
+        val raw = createOldDatabase(4)
+        raw.execSQL(
+            """INSERT INTO workouts (id, startedAtEpochMs, startedOffsetS, lastSampleAtEpochMs,
+                lastSampleOffsetS, status, partial, sampleCount, activeMs, cadenceTotalSpm, cadenceSampleCount)
+                VALUES ('old', 100, 0, 200, 0, 'completed', 0, 2, 0, 0, 0)""",
+        )
+        raw.execSQL(
+            """INSERT INTO samples (workoutId, sequence, timestampEpochMs, offsetS, sessionState,
+                powerW, distanceM, resistanceLevel, elapsedS, caloriesKcal, strokesCount, cadenceSpm,
+                paceSPer500M, speedKmh, unvalidatedMetricsJson, heartBeatBpm, gapBefore)
+                VALUES ('old', 0, 100, 3600, 2, 100, 20, 3, 10, 4, 5, 6, 7, 8, '{"paused":1}', 120, 1)""",
+        )
+        raw.execSQL(
+            """INSERT INTO samples (workoutId, sequence, timestampEpochMs, offsetS, sessionState,
+                resistanceLevel, gapBefore) VALUES ('old', 1, 200, 0, 3, 1, 0)""",
+        )
+        raw.close()
+
+        database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
+            .addMigrations(WorkoutDatabase.MIGRATION_4_5).build()
+        val dao = database.workouts()
+        assertEquals(
+            listOf(
+                WorkoutSample("old", 0, 100, 3600, 2, 100.0, 20.0, 3, 10.0, 4.0, 5.0, 6.0, 7.0, 8.0, """{"paused":1}""", 120),
+                WorkoutSample("old", 1, 200, 0, 3, resistanceLevel = 1),
+            ),
+            dao.samples("old"),
+        )
+        database.openHelper.readableDatabase.query("PRAGMA table_info(samples)").use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            while (cursor.moveToNext()) assertNotEquals("gapBefore", cursor.getString(nameIndex))
+        }
+        dao.deleteWorkout("old")
+        assertTrue(dao.samples("old").isEmpty())
     }
 
     @Test fun exportsOnlyPendingEligibleWorkoutsAndMarksOnlyAfterSuccess() = runBlocking {
@@ -435,7 +480,7 @@ class WorkoutPersistenceTest {
         val workout = dao.workouts().single()
         assertEquals("completed", workout.status)
         assertEquals(0L, workout.activeMs)
-        assertEquals(listOf(false, true), dao.samples(workout.id).map { it.gapBefore })
+        assertEquals(listOf(100.0, 110.0), dao.samples(workout.id).map { it.distanceM })
         val segments = dao.segments(workout.id)
         assertEquals(2, segments.size)
         assertEquals(5_000L, segments[1].startedAtEpochMs - segments[0].endedAtEpochMs!!)
@@ -632,7 +677,7 @@ class WorkoutPersistenceTest {
         recorder.recordMetrics("sessionState" to 2, "elapsedS" to 71, "distanceM" to 21)
         now += 1_000
         recorder.finish(completed = true)
-        assertEquals(listOf(false, true), dao.samples(workout.id).map { it.gapBefore })
+        assertEquals(listOf(10.0, 21.0), dao.samples(workout.id).map { it.distanceM })
         assertEquals(2, dao.segments(workout.id).size)
     }
 }

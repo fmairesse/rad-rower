@@ -260,7 +260,6 @@ internal class WorkoutRecorder(
             speedKmh = metric("speedKmh"),
             heartBeatBpm = metric("heartRateBpm")?.toInt()?.takeIf { it > 0 },
             unvalidatedMetricsJson = unvalidatedMetrics.takeIf { it.length() > 0 }?.toString(),
-            gapBefore = priorGap != null && previous != null,
         )
         val segmentType = when (sampleState) {
             SessionState.IN_PROGRESS.code -> "rowing"
