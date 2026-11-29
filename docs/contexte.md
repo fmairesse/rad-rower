@@ -16,6 +16,13 @@ still handles permissions and disconnects on stop, including recreation. Unit
 tests use simulated dependencies; the architecture has not yet been validated
 on a device. See D011 and `ViewModelsTest.kt`.
 
+On 2026-11-29, the Android instrumented suite passed on an isolated Android 16
+emulator at two display densities: 37 tests passed and three opt-in Health
+Connect tests were skipped. The grid alignment and history navigation tests
+were corrected, and the migration test now registers both 1-to-2 and 2-to-3.
+See `RowerScreenTest.kt`, `WorkoutHistoryScreenTest.kt`, and
+`WorkoutPersistenceTest.kt`.
+
 Android implementation started on 2026-11-16. The Compose dashboard now scans
 automatically for `I_RW` in the foreground, shows live metrics and offers
 start, pause, resume and stop controls. `android/app/src/main/java/io/radrower/RowerConnection.kt`

@@ -131,7 +131,7 @@ class WorkoutPersistenceTest {
         raw.version = 1
         raw.close()
         database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
-            .addMigrations(WorkoutDatabase.MIGRATION_1_2).build()
+            .addMigrations(WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3).build()
         assertTrue(database.workouts().workout("old")!!.exported)
         assertTrue(database.workouts().pendingExports().isEmpty())
     }

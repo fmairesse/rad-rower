@@ -115,11 +115,13 @@ class RowerScreenTest {
         compose.runOnIdle { width = 700.dp }
         compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("Cadence"))
         val widePower = bounds("Power")
+        val wideDistance = bounds("Distance")
         val widePace = bounds("Pace")
         val wideCadence = bounds("Cadence")
-        assertEquals(widePower.top, widePace.top, 0.5f)
-        assertTrue(widePace.left > widePower.left)
-        assertTrue(wideCadence.top > widePower.top)
+        assertEquals(widePower.top, wideDistance.top, 0.5f)
+        assertTrue(wideDistance.left > widePower.left)
+        assertTrue(widePace.top > widePower.top)
+        assertTrue(wideCadence.top > widePace.top)
     }
 
     @Test fun connectionCardTracksSessionAndConnectionState() {

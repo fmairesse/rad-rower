@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -137,6 +138,7 @@ class WorkoutHistoryScreenTest {
         compose.onNodeWithText("View workout history").performScrollTo().performClick()
         compose.onNodeWithText("Workout history").assertIsDisplayed()
         compose.onNodeWithText("Back to dashboard").performClick()
+        compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("RADROWER"))
         compose.onNodeWithText("RADROWER").assertIsDisplayed()
         compose.onNodeWithText("View workout history").performScrollTo().performClick()
         compose.onNodeWithText("Workout history").assertIsDisplayed()
@@ -145,6 +147,10 @@ class WorkoutHistoryScreenTest {
                 android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK,
             )
         }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithTag("dashboardGrid").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("RADROWER"))
         compose.onNodeWithText("RADROWER").assertIsDisplayed()
     }
 }
