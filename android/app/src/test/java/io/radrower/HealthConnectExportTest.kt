@@ -154,6 +154,22 @@ class HealthConnectExportTest {
     }
 
     @Test
+    fun doesNotInterpolateDistanceAcrossConnectionGaps() {
+        val samples = listOf(
+            sample(0, 0, distanceM = 0.0),
+            sample(1, 1_000, distanceM = 10.0),
+            sample(2, 5_000, distanceM = 50.0).copy(gapBefore = true),
+            sample(3, 6_000, distanceM = 60.0),
+        )
+        val distances = HealthConnectExport.records(workout(), samples).filterIsInstance<DistanceRecord>()
+        assertEquals(
+            listOf(start to start + 1_000, start + 5_000 to start + 6_000),
+            distances.map { it.startTime.toEpochMilli() to it.endTime.toEpochMilli() },
+        )
+        assertEquals(20.0, distances.sumOf { it.distance.inMeters }, 1e-9)
+    }
+
+    @Test
     fun requiresActiveDistanceSamplesRatherThanSummaryOnly() {
         val workout = workout(distanceM = 1_234.0)
 

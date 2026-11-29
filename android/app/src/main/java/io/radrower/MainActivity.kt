@@ -1,8 +1,11 @@
 package io.radrower
 
+import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
@@ -44,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.core.content.ContextCompat
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
@@ -74,6 +78,8 @@ class MainActivity : ComponentActivity() {
     private var bluetoothPermissionPending = false
     private var startupHealthChecked = false
     private var checkingStartupHealth = false
+    private var startupNotificationChecked = false
+    private var notificationPermissionPending = false
     private var permissionGranted by mutableStateOf(false)
     private var bluetoothEnabled by mutableStateOf(false)
 
@@ -88,7 +94,14 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             bluetoothPermissionPending = false
             refreshAvailability()
-            if (foreground && permissionGranted && bluetoothEnabled) rowerViewModel.connect()
+            if (foreground && permissionGranted && bluetoothEnabled) {
+                (application as RadrowerApplication).rowerService.connectAutomatically()
+            }
+            requestStartupPermissions()
+        }
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            notificationPermissionPending = false
             requestStartupHealthPermissions()
         }
     private val healthConnectPermissions =
@@ -104,7 +117,9 @@ class MainActivity : ComponentActivity() {
     private val enableBluetooth =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             refreshAvailability()
-            if (foreground && permissionGranted && bluetoothEnabled) rowerViewModel.connect()
+            if (foreground && permissionGranted && bluetoothEnabled) {
+                (application as RadrowerApplication).rowerService.connectAutomatically()
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,6 +127,8 @@ class MainActivity : ComponentActivity() {
         permissionRequested = savedInstanceState?.getBoolean("permissionRequested") ?: false
         bluetoothPermissionPending = savedInstanceState?.getBoolean("bluetoothPermissionPending") ?: false
         startupHealthChecked = savedInstanceState?.getBoolean("startupHealthChecked") ?: false
+        startupNotificationChecked = savedInstanceState?.getBoolean("startupNotificationChecked") ?: false
+        notificationPermissionPending = savedInstanceState?.getBoolean("notificationPermissionPending") ?: false
         val app = application as RadrowerApplication
         enableEdgeToEdge()
         lifecycleScope.launch {
@@ -162,7 +179,7 @@ class MainActivity : ComponentActivity() {
         exportViewModel.schedulePendingExports()
         refreshAvailability()
         if (permissionGranted && bluetoothEnabled) {
-            rowerViewModel.connect()
+            (application as RadrowerApplication).rowerService.connectAutomatically()
         } else if (!permissionGranted && !permissionRequested) {
             requestPermissions()
         }
@@ -171,13 +188,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshAvailability()
-        if (permissionGranted && bluetoothEnabled) rowerViewModel.connect()
-        requestStartupHealthPermissions()
+        if (permissionGranted && bluetoothEnabled) {
+            (application as RadrowerApplication).rowerService.connectAutomatically()
+        }
+        requestStartupPermissions()
     }
 
     override fun onStop() {
         foreground = false
-        rowerViewModel.disconnect()
         super.onStop()
     }
 
@@ -185,7 +203,24 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean("permissionRequested", permissionRequested)
         outState.putBoolean("bluetoothPermissionPending", bluetoothPermissionPending)
         outState.putBoolean("startupHealthChecked", startupHealthChecked)
+        outState.putBoolean("startupNotificationChecked", startupNotificationChecked)
+        outState.putBoolean("notificationPermissionPending", notificationPermissionPending)
         super.onSaveInstanceState(outState)
+    }
+
+    private fun requestStartupPermissions() {
+        if (bluetoothPermissionPending || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        if (!startupNotificationChecked) {
+            startupNotificationChecked = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionPending = true
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        }
+        requestStartupHealthPermissions()
     }
 
     private fun refreshAvailability() {
@@ -209,7 +244,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestStartupHealthPermissions() {
-        if (startupHealthChecked || checkingStartupHealth || bluetoothPermissionPending ||
+        if (startupHealthChecked || checkingStartupHealth || bluetoothPermissionPending || notificationPermissionPending ||
             !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         ) return
         if (HealthConnectClient.getSdkStatus(this) != HealthConnectClient.SDK_AVAILABLE) {
@@ -346,7 +381,7 @@ internal fun RowerScreen(
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(status, style = MaterialTheme.typography.titleMedium)
-                                Text("Keep the app in the foreground. The rower must be on and disconnected from other apps.")
+                                Text("The rower must be on and disconnected from other apps.")
                                 if (!permissionGranted && bluetoothAvailable) {
                                     Button(onClick = onPermission) { Text("Allow Bluetooth") }
                                 } else if (!bluetoothEnabled && bluetoothAvailable) {
@@ -359,7 +394,7 @@ internal fun RowerScreen(
                         }
                     }
                 }
-                if (state.connection == ConnectionState.STREAMING) {
+                if (state.connection == ConnectionState.STREAMING || state.workoutActive) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -391,7 +426,8 @@ internal fun RowerScreen(
                                     OutlinedButton(
                                         onClick = onStop,
                                         enabled =
-                                            ready && sessionState in listOf(SessionState.IN_PROGRESS, SessionState.PAUSED),
+                                            !state.controlling && (state.workoutActive ||
+                                                ready && sessionState in listOf(SessionState.IN_PROGRESS, SessionState.PAUSED)),
                                     ) {
                                         Text("Stop")
                                     }

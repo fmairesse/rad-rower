@@ -71,6 +71,8 @@ internal data class WorkoutSample(
     val speedKmh: Double? = null,
     val unvalidatedMetricsJson: String? = null,
     val heartBeatBpm: Int? = null,
+    // Marks the first sample after a connection gap to prevent interpolation across missing data.
+    @ColumnInfo(defaultValue = "0") val gapBefore: Boolean = false,
 )
 
 @Entity(
@@ -149,7 +151,8 @@ internal abstract class WorkoutDao {
     abstract suspend fun closeRecoveredSegments()
 
     @Query("""
-        UPDATE workouts SET status = 'interrupted', endedAtEpochMs = lastSampleAtEpochMs,
+        UPDATE workouts SET status = 'interrupted', endedAtEpochMs = MAX(lastSampleAtEpochMs,
+            COALESCE((SELECT MAX(endedAtEpochMs) FROM segments WHERE segments.workoutId = workouts.id), lastSampleAtEpochMs)),
             endedOffsetS = lastSampleOffsetS
         WHERE status = 'recording'
     """)
@@ -162,7 +165,7 @@ internal abstract class WorkoutDao {
     }
 }
 
-@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 3, exportSchema = true)
+@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 4, exportSchema = true)
 internal abstract class WorkoutDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
 
@@ -179,9 +182,15 @@ internal abstract class WorkoutDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE samples ADD COLUMN gapBefore INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun create(context: Context): WorkoutDatabase =
             Room.databaseBuilder(context.applicationContext, WorkoutDatabase::class.java, "workouts.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

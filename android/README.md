@@ -2,17 +2,22 @@
 
 The Android app displays ProForm Sport RL metrics and controls a session. It
 requires Android 8.0 (API 26) or newer and targets a Pixel 3a running Android 12.
-The app scans for the first device advertising as `I_RW` when opened and
+The app scans for the first device advertising as `I_RW` when first opened and
 Bluetooth permission is granted; no Bluetooth identifier is stored. Turn the
-rower on and disconnect other apps before opening Radrower. The scan stops
-after 12 seconds; use **Retry
-connection** if the rower was not found or the connection was lost.
+rower on and disconnect other apps before opening Radrower. Each scan stops
+after 12 seconds. If the initial attempt fails, use **Retry connection** to
+try again. After an explicit stop or failure, reopening the app does not start
+a new attempt automatically.
 
 On Android 12 and newer, grant the nearby-devices permissions. On Android 11
 and earlier, Bluetooth scanning requires location permission and may require
 location services to be enabled. Bluetooth itself must also be enabled.
-At launch, the app requests the applicable Bluetooth permissions, followed by
-all five Health Connect write permissions when Health Connect is available.
+At launch, the app requests the applicable Bluetooth permissions, the
+notification permission on Android 13 and newer, and all five Health Connect
+write permissions when Health Connect is available. If notification permission
+is denied, tracking can still run, but its notification and stop action may not
+appear in the notification drawer. Android's active-apps screen can still stop
+the app.
 If Health Connect is unavailable, install or update it before exporting. A
 denied Health Connect permission can be requested again when reopening the app,
 or changed in Health Connect settings; local recording does not depend on it.
@@ -20,17 +25,25 @@ Debug builds declare permission to write exercise routes for the synthetic
 Health Connect experiment, although the current experiment does not write a
 route. Production exports do not contain routes.
 
-Keep the app in the foreground: the screen stays awake while the connected
-rower reports an active session. It can turn off normally when the session is
-paused or stopped, or when the rower disconnects. The last reported session
-state is used until a new state arrives or the connection is lost, even if the
-reading is out of date. Leaving the app disconnects the rower, and the app
-attempts to reconnect when returned to the foreground. Session buttons are
-disabled until a recent rower state is available. Start, pause, resume and stop
-send commands only when pressed; they wait for the corresponding state
-reported by the rower. If a command fails or is not confirmed, check the
-rower's console before retrying. Metrics older than five seconds are marked as
-out of date.
+A foreground service owns the Bluetooth connection and recording while the
+app is in the background, including after removing it from recent apps. After a
+connection is lost, it retries immediately for up to 30 seconds; Android may
+limit scans. If reconnecting fails, the workout is interrupted and the service
+stops. Use **Retry connection** to start a new attempt.
+Stop a workout from the screen or the service notification. Both attempt to
+stop the rower, complete the local workout and stop the service. If the rower
+cannot confirm the command, the app reports this, but still completes the
+local workout; check the rower's console. Eligible workouts are queued for
+export according to the export setting. Android may terminate the process or
+the user may stop it through the system, so background execution is not
+guaranteed.
+
+The screen stays awake while the connected rower reports an active session.
+It can turn off normally when the session is paused or stopped, or when the
+rower disconnects. The last reported session state is used until a new state
+arrives or the connection is lost, even if the reading is out of date. Start,
+pause and resume require a recent rower state. Metrics older than five seconds
+are marked as out of date.
 
 The protocol is based on the verified Linux experiments documented in
 [`docs/protocole-ble.md`](../docs/protocole-ble.md) and the web implementation.
@@ -61,7 +74,7 @@ If the duration is unavailable, the workout is retained. Interrupted workouts
 are not deleted by this rule.
 Average speed and pace are calculated from the rower's cumulative distance and
 active elapsed time for complete workouts when both measurements are available.
-Each workout also stores contiguous rowing and pause segments based on the
+Each workout also stores rowing and pause segments based on the
 observed session-state transitions. A stop from active state first requests a
 pause, so a short final pause may be recorded. An interrupted segment ends at
 disconnection, or at the last saved sample after an unexpected shutdown.
@@ -72,10 +85,13 @@ The version 1 database is migrated without deleting workouts. Existing workouts
 are marked exported by the migration, even if they were never actually sent to
 Health Connect; they are not automatically exported.
 
-An active workout is marked **interrupted** when the connection is lost or the
-app leaves the foreground. After an unexpected process termination, unfinished
-workouts are marked interrupted on the next launch using their last saved
-sample time. A workout first observed in progress without a preceding idle
+After a temporary loss, the current workout is resumed only if the rower
+reports an active or paused session and at least one comparable counter has
+not decreased, with no comparable counter decreasing. This is a heuristic, not
+proof that it is the same session. Otherwise the earlier workout is marked
+interrupted. If reconnection times out, it is interrupted at disconnection.
+After an unexpected process termination, unfinished workouts are marked
+interrupted on the next launch. A workout first observed in progress without a preceding idle
 state is marked **partial**; a session started after the app observed idle is
 not partial even if its first active reading arrives a few seconds later.
 No measurements are inferred for missing intervals; a sudden shutdown may lose
@@ -99,7 +115,8 @@ The session includes the stored rowing and pause segments; zero-duration segment
 omitted because Health Connect requires a positive duration.
 Distance is linearly interpolated between saved counter readings at one-second
 boundaries during active stretches. Counter decreases and pause readings are
-ignored; the final interval in a stretch can be shorter than one second.
+ignored; no distance is interpolated across a connection gap. The final
+interval in a stretch can be shorter than one second.
 Only positive distance intervals are written, so sparse readings or counter
 plateaus can leave some seconds without a record. The exported distance series
 may differ from the stored summary total. Speed records and exercise laps are
@@ -169,11 +186,12 @@ android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest
 ```
 
 The dashboard and history observe three activity-scoped ViewModels:
-`RowerViewModel` owns the connection, `WorkoutHistoryViewModel` observes saved
+`RowerViewModel` forwards actions to the service, `WorkoutHistoryViewModel` observes saved
 workouts and storage errors, and `ExportViewModel` coordinates export settings.
-The activity handles permissions, foreground connection lifecycle and the
-screen-on flag. The ViewModels survive configuration changes, but the activity
-still disconnects the rower on stop, including during recreation.
+The activity handles permissions and the screen-on flag; it does not own the
+connection. Database version 4 adds a gap marker to samples via migration.
+Background service behavior and actual reconnection still require validation
+on a device with the rower.
 
 The local unit tests include the conversion of a saved workout and its
 samples into Health Connect records, and ViewModel state and export behavior

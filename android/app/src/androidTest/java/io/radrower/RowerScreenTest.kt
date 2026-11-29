@@ -80,6 +80,25 @@ class RowerScreenTest {
         }
     }
 
+    @Test fun disconnectedWorkoutCanBeStoppedWhileReconnecting() {
+        var stops = 0
+        compose.setContent {
+            RowerScreen(
+                RowerUiState(connection = ConnectionState.SCANNING, workoutActive = true),
+                permissionGranted = true,
+                bluetoothEnabled = true,
+                bluetoothAvailable = true,
+                onPermission = {},
+                onEnableBluetooth = {},
+                onRetry = {},
+                onToggle = {},
+                onStop = { stops++ },
+            )
+        }
+        compose.onNodeWithText("Stop").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(1, stops) }
+    }
+
     @Test fun metricsGridAdaptsToAvailableWidth() {
         var width by mutableStateOf(320.dp)
         val now = SystemClock.elapsedRealtime()

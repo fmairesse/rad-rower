@@ -190,7 +190,9 @@ internal object HealthConnectExport {
         var sessionState: Int?
         val stretches = mutableListOf<MutableList<DistancePoint>>()
         var current: MutableList<DistancePoint>? = null
-        for ((workoutId, _, timestampEpochMs, offsetS, sessionState1, _, distanceM) in samples.sortedBy { it.sequence }) {
+        for (sample in samples.sortedBy { it.sequence }) {
+            val (workoutId, _, timestampEpochMs, offsetS, sessionState1, _, distanceM) = sample
+            if (sample.gapBefore) current = null
             sessionState = sessionState1
             if (sessionState != SessionState.IN_PROGRESS.code) current = null
             if (sessionState != SessionState.IN_PROGRESS.code ||

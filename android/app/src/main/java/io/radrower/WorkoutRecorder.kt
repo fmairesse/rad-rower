@@ -2,6 +2,7 @@ package io.radrower
 
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,9 @@ internal class WorkoutRecorder(
             val timestampEpochMs: Long,
             val offsetS: Int,
         ) : Event
+
+        data class Gap(val timestampEpochMs: Long, val offsetS: Int) : Event
+        data class Finish(val completed: Boolean, val timestampEpochMs: Long, val offsetS: Int, val done: CompletableDeferred<Unit>) : Event
     }
 
     private val events = Channel<Event>(Channel.UNLIMITED)
@@ -42,6 +46,8 @@ internal class WorkoutRecorder(
     private var currentSegment: Segment? = null
     private var rowerState: Int? = null
     private var lastMonotonicMs: Long? = null
+    private var gap: Event.Gap? = null
+    private var segmentSequence = -1
 
     init {
         scope.launch {
@@ -53,15 +59,27 @@ internal class WorkoutRecorder(
                 events.close()
                 return@launch
             }
+            var failure: Exception? = null
             for (event in events) {
+                if (failure != null) {
+                    if (event is Event.Finish) event.done.completeExceptionally(failure)
+                    continue
+                }
                 try {
                     when (event) {
                         is Event.Metrics -> record(event)
                         is Event.Disconnect -> interrupt(event)
+                        is Event.Gap -> pauseForReconnect(event)
+                        is Event.Finish -> {
+                            finish(event)
+                            event.done.complete(Unit)
+                        }
                     }
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     mutableError.value = "Workout storage failed; some data may be missing: ${error.message ?: "database error"}"
+                    if (event is Event.Finish) event.done.completeExceptionally(error)
+                    if (event is Event.Gap) failure = error
                     if (event is Event.Disconnect) {
                         current = null
                         currentSegment = null
@@ -83,8 +101,48 @@ internal class WorkoutRecorder(
         events.trySend(Event.Disconnect(now, offsetAt(now)))
     }
 
+    fun pauseForReconnect() {
+        val now = clock()
+        check(events.trySend(Event.Gap(now, offsetAt(now))).isSuccess) { "Workout recorder is unavailable." }
+    }
+
+    suspend fun finish(completed: Boolean) {
+        val now = clock()
+        val done = CompletableDeferred<Unit>()
+        events.send(Event.Finish(completed, now, offsetAt(now), done))
+        done.await()
+    }
+
+    private suspend fun pauseForReconnect(event: Event.Gap) {
+        val workout = current ?: return
+        if (gap != null) return
+        require(event.timestampEpochMs >= workout.lastSampleAtEpochMs) { "Workout time moved backwards." }
+        val segment = currentSegment
+        if (segment != null) {
+            dao.save(workout, null, listOf(segment.copy(endedAtEpochMs = event.timestampEpochMs)))
+        }
+        currentSegment = null
+        lastMonotonicMs = null
+        gap = event
+    }
+
     private suspend fun record(event: Event.Metrics) {
         val state = event.values["sessionState"] as? Int
+        val priorGap = gap
+        if (priorGap != null) {
+            if (state == null) return
+            val workout = requireNotNull(current)
+            val comparable = listOf("elapsedS" to workout.elapsedS, "distanceM" to workout.distanceM)
+                .mapNotNull { (key, previous) ->
+                    val next = (event.values[key] as? Number)?.toDouble()
+                    if (previous != null && next != null && next.isFinite() && next >= 0) previous to next else null
+                }
+            val continuous = state in listOf(2, 3) && comparable.isNotEmpty() &&
+                comparable.all { (previous, next) -> next >= previous }
+            if (!continuous) {
+                interrupt(Event.Disconnect(priorGap.timestampEpochMs, priorGap.offsetS))
+            }
+        }
         val previous = current
         if (previous == null && state !in listOf(2, 3)) {
             if (state != null) rowerState = state
@@ -151,6 +209,7 @@ internal class WorkoutRecorder(
             currentSegment = null
             rowerState = null
             lastMonotonicMs = null
+            segmentSequence = -1
             onShortWorkout()
             return
         }
@@ -201,6 +260,7 @@ internal class WorkoutRecorder(
             speedKmh = metric("speedKmh"),
             heartBeatBpm = metric("heartRateBpm")?.toInt()?.takeIf { it > 0 },
             unvalidatedMetricsJson = unvalidatedMetrics.takeIf { it.length() > 0 }?.toString(),
+            gapBefore = priorGap != null && previous != null,
         )
         val segmentType = when (sampleState) {
             SessionState.IN_PROGRESS.code -> "rowing"
@@ -218,15 +278,18 @@ internal class WorkoutRecorder(
         if (!finished && nextSegment == null && segmentType != null) {
             nextSegment = Segment(
                 workoutId = workout.id,
-                sequence = (oldSegment?.sequence ?: -1) + 1,
+                sequence = segmentSequence + 1,
                 type = segmentType,
                 startedAtEpochMs = event.timestampEpochMs,
             )
             segmentChanges += nextSegment
         }
         dao.save(next, sample, segmentChanges)
+        gap = null
         current = if (finished) null else next
         currentSegment = nextSegment
+        if (nextSegment != null) segmentSequence = nextSegment.sequence
+        if (finished) segmentSequence = -1
         rowerState = if (finished) null else state ?: rowerState
         lastMonotonicMs = if (finished) null else event.monotonicMs
         if (finished) {
@@ -242,21 +305,63 @@ internal class WorkoutRecorder(
 
     private suspend fun interrupt(event: Event.Disconnect) {
         val workout = current ?: return
-        val segment = requireNotNull(currentSegment)
-        require(event.timestampEpochMs >= workout.lastSampleAtEpochMs) { "Workout time moved backwards." }
+        val segment = currentSegment
+        val timestamp = gap?.timestampEpochMs ?: event.timestampEpochMs
+        val offset = gap?.offsetS ?: event.offsetS
+        require(timestamp >= workout.lastSampleAtEpochMs) { "Workout time moved backwards." }
         dao.save(
             workout.copy(
                 status = "interrupted",
-                endedAtEpochMs = event.timestampEpochMs,
-                endedOffsetS = event.offsetS,
+                endedAtEpochMs = timestamp,
+                endedOffsetS = offset,
             ),
             null,
-            listOf(segment.copy(endedAtEpochMs = event.timestampEpochMs)),
+            listOfNotNull(segment?.copy(endedAtEpochMs = timestamp)),
         )
         current = null
         currentSegment = null
         rowerState = null
         lastMonotonicMs = null
+        gap = null
+        segmentSequence = -1
+    }
+
+    private suspend fun finish(event: Event.Finish) {
+        val workout = current ?: return
+        val disconnectedAt = gap
+        val timestamp = disconnectedAt?.timestampEpochMs ?: event.timestampEpochMs
+        val offset = disconnectedAt?.offsetS ?: event.offsetS
+        if (!event.completed) {
+            interrupt(Event.Disconnect(timestamp, offset))
+            return
+        }
+        require(timestamp >= workout.lastSampleAtEpochMs) { "Workout time moved backwards." }
+        if (workout.elapsedS != null && workout.elapsedS < 60) {
+            check(dao.deleteWorkout(workout.id) == 1) { "Short workout could not be deleted." }
+            onShortWorkout()
+        } else {
+            val completed = workout.copy(status = "completed", endedAtEpochMs = timestamp, endedOffsetS = offset)
+            dao.save(completed, null, listOfNotNull(currentSegment?.copy(endedAtEpochMs = timestamp)))
+            current = null
+            currentSegment = null
+            rowerState = null
+            lastMonotonicMs = null
+            gap = null
+            segmentSequence = -1
+            try {
+                onCompleted(completed)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                mutableError.value = "Workout saved, but export could not be scheduled. Reopen the app to retry: " +
+                    (error.message ?: "scheduling error")
+            }
+        }
+        current = null
+        currentSegment = null
+        rowerState = null
+        lastMonotonicMs = null
+        gap = null
+        segmentSequence = -1
     }
 
     private fun offsetAt(timestamp: Long): Int = TimeZone.getDefault().getOffset(timestamp) / 1000

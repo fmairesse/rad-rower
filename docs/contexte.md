@@ -17,11 +17,13 @@ still write records. The history and persistence tests passed on an Android 16
 emulator; device behavior remains to be verified. See `WorkoutHistoryScreenTest.kt`,
 `WorkoutPersistenceTest.kt` and `android/README.md`.
 
-Android now separates connection, workout history and export state into
-`RowerViewModel`, `WorkoutHistoryViewModel` and `ExportViewModel`. The activity
-still handles permissions and disconnects on stop, including recreation. Unit
-tests use simulated dependencies; the architecture has not yet been validated
-on a device. See D011 and `ViewModelsTest.kt`.
+Android now uses a foreground service for the BLE connection and workout
+recording, with bounded reconnection and gap-aware persistence and export.
+The activity no longer disconnects when stopped. Unit tests cover reconnection
+timing and gap-aware export; instrumented tests cover Room continuity on an
+Android 16 emulator. The service lifecycle, permissions, reconnection and stop
+commands have not yet been validated on a real device and rower. See D012,
+`RowerTrackingTest.kt`, `WorkoutPersistenceTest.kt` and `android/README.md`.
 
 On 2026-11-29, the Android instrumented suite passed on an isolated Android 16
 emulator at two display densities: 37 tests passed and three opt-in Health

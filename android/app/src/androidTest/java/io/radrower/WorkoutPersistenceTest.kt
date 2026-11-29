@@ -131,7 +131,7 @@ class WorkoutPersistenceTest {
         raw.version = 1
         raw.close()
         database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
-            .addMigrations(WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3).build()
+            .addMigrations(WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3, WorkoutDatabase.MIGRATION_3_4).build()
         assertTrue(database.workouts().workout("old")!!.exported)
         assertTrue(database.workouts().pendingExports().isEmpty())
     }
@@ -419,6 +419,95 @@ class WorkoutPersistenceTest {
         assertEquals(recovered.endedAtEpochMs, dao.segments(recovered.id).single().endedAtEpochMs)
     }
 
+    @Test fun resumesConsistentWorkoutWithoutFillingTheGap() = runBlocking {
+        val dao = database.workouts()
+        var now = 1_700_000_000_000L
+        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now })
+        recorder.recordMetrics("sessionState" to 1)
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 60, "distanceM" to 100)
+        now += 1_000
+        recorder.pauseForReconnect()
+        now += 5_000
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 66, "distanceM" to 110)
+        now += 1_000
+        recorder.finish(completed = true)
+
+        val workout = dao.workouts().single()
+        assertEquals("completed", workout.status)
+        assertEquals(0L, workout.activeMs)
+        assertEquals(listOf(false, true), dao.samples(workout.id).map { it.gapBefore })
+        val segments = dao.segments(workout.id)
+        assertEquals(2, segments.size)
+        assertEquals(5_000L, segments[1].startedAtEpochMs - segments[0].endedAtEpochMs!!)
+    }
+
+    @Test fun incompatibleCountersInterruptOldWorkoutOnReconnect() = runBlocking {
+        val dao = database.workouts()
+        var now = 1_700_000_000_000L
+        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now })
+        recorder.recordMetrics("sessionState" to 1)
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 100, "distanceM" to 200)
+        now += 1_000
+        recorder.pauseForReconnect()
+        now += 1_000
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 10, "distanceM" to 10)
+        recorder.finish(completed = false)
+
+        val workouts = dao.workouts()
+        assertEquals(2, workouts.size)
+        assertTrue(workouts.all { it.status == "interrupted" })
+        assertTrue(workouts.single { it.elapsedS == 10.0 }.partial)
+    }
+
+    @Test fun missingComparableCountersInterruptOldWorkout() = runBlocking {
+        val dao = database.workouts()
+        var now = 1_700_000_000_000L
+        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now })
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 100)
+        now += 1_000
+        recorder.pauseForReconnect()
+        now += 1_000
+        recorder.recordMetrics("sessionState" to 2, "distanceM" to 200)
+        recorder.finish(completed = false)
+        assertEquals(2, dao.workouts().count { it.status == "interrupted" })
+    }
+
+    @Test fun explicitStopDuringGapCompletesAtLastKnownBoundary() = runBlocking {
+        val dao = database.workouts()
+        var now = 1_700_000_000_000L
+        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now })
+        recorder.recordMetrics("sessionState" to 1)
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 90)
+        now += 1_000
+        recorder.pauseForReconnect()
+        val boundary = now
+        now += 5_000
+        recorder.finish(completed = true)
+        val workout = dao.workouts().single()
+        assertEquals("completed", workout.status)
+        assertEquals(boundary, workout.endedAtEpochMs)
+        assertEquals(boundary, dao.segments(workout.id).single().endedAtEpochMs)
+    }
+
+    @Test fun recoveryDuringGapKeepsTheClosedSegmentWithinTheWorkout() = runBlocking {
+        val dao = database.workouts()
+        var now = 1_700_000_000_000L
+        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now })
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 90)
+        now += 1_000
+        recorder.pauseForReconnect()
+        waitUntil {
+            val workout = dao.workouts().singleOrNull()
+            workout != null && dao.segments(workout.id).singleOrNull()?.endedAtEpochMs != null
+        }
+        scope.cancel()
+        dao.recoverInterrupted()
+        val workout = dao.workouts().single()
+        assertEquals("interrupted", workout.status)
+        assertEquals(now, workout.endedAtEpochMs)
+        assertEquals(now, dao.segments(workout.id).single().endedAtEpochMs)
+    }
+
     @Test fun recordsRepeatedTransitionsAndFinishesWhilePaused() = runBlocking {
         val dao = database.workouts()
         var now = 1_700_000_000_000L
@@ -525,12 +614,25 @@ class WorkoutPersistenceTest {
                 dao.save(workout, sample, segments)
             }
         }
-        val recorder = WorkoutRecorder(failingDao, scope)
-        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 0)
+        var now = 1_700_000_000_000L
+        val recorder = WorkoutRecorder(failingDao, scope, clock = { now }, monotonicClock = { now })
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 0, "distanceM" to 10)
         waitUntil { dao.workouts().isNotEmpty() }
+        now += 1_000
+        recorder.pauseForReconnect()
+        val workout = dao.workouts().single()
+        waitUntil { dao.segments(workout.id).single().endedAtEpochMs != null }
+        now += 1_000
         failingDao.failWrites = true
-        recorder.recordMetrics("powerW" to 120)
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 70, "distanceM" to 20)
         val message = withTimeout(10_000.milliseconds) { recorder.error.first { it != null } }
         assertTrue(requireNotNull(message).contains("Workout storage failed"))
+        failingDao.failWrites = false
+        now += 1_000
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 71, "distanceM" to 21)
+        now += 1_000
+        recorder.finish(completed = true)
+        assertEquals(listOf(false, true), dao.samples(workout.id).map { it.gapBefore })
+        assertEquals(2, dao.segments(workout.id).size)
     }
 }

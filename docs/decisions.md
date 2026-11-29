@@ -214,7 +214,7 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
 ## D011 - Split Android screen state into three ViewModels
 
 - Date: 2026-11-29.
-- Status: implemented; device lifecycle behavior remains to be verified.
+- Status: superseded for connection ownership by D012.
 - Decision: replace `RadrowerViewModel` with three activity-scoped ViewModels.
   `RowerViewModel` owns the connection, `WorkoutHistoryViewModel` observes
   workouts and storage errors, and `ExportViewModel` coordinates export
@@ -226,3 +226,32 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
   recreation; the recorder and WorkManager remain application-scoped and
   independent of the ViewModels.
 - Tests: `android/app/src/test/java/io/radrower/ViewModelsTest.kt`.
+
+## D012 - Track the rower in a foreground service
+
+- Date: 2026-11-29.
+- Status: implemented; service and real-rower lifecycle behavior need device
+  validation.
+- Decision: a `connectedDevice` foreground service owns the Bluetooth connection
+  and coordinates the application-scoped recorder. The activity and
+  `RowerViewModel` no longer own or disconnect it.
+- Initial failure requires an explicit retry. After an established connection
+  drops, reconnect immediately for at most 30 seconds; on expiry interrupt the
+  workout at the disconnect and stop the service. After stopping a workout or
+  an unsuccessful attempt, only the connection button starts a new attempt.
+- Resume a workout after a gap only when its active/paused state and comparable
+  counters are consistent. This is a heuristic, not a verified session ID.
+  Persist gap boundaries, omit segments and distance interpolation across them,
+  and retain the reported cumulative totals. Room migration 3 to 4 preserves
+  existing samples and adds a gap marker.
+- The screen and notification stop action attempt to stop the rower, finish the
+  local workout and stop the service, even without confirmation. Report an
+  unconfirmed rower stop. Existing short-workout and export eligibility rules
+  remain in effect. A process killed unexpectedly still leaves its workout
+  interrupted on recovery.
+- Notification permission is requested but not required to run the service.
+  Android can stop the service or restrict Bluetooth scanning; no continuous
+  execution is guaranteed.
+- Tests: `android/app/src/test/java/io/radrower/RowerTrackingTest.kt`,
+  `android/app/src/test/java/io/radrower/HealthConnectExportTest.kt` and
+  `android/app/src/androidTest/java/io/radrower/WorkoutPersistenceTest.kt`.

@@ -17,17 +17,10 @@ internal class RowerViewModel(createRower: (CoroutineScope) -> RowerClient) : Vi
     fun toggleSession() = rower.control(false)
     fun stopSession() = rower.control(true)
 
-    override fun onCleared() {
-        rower.disconnect()
-    }
-
     companion object {
         fun factory(app: RadrowerApplication) = viewModelFactory {
             initializer {
-                val recorder = app.recorder
-                RowerViewModel { scope ->
-                    RowerConnection(app.applicationContext, scope, recorder::record, recorder::disconnect)
-                }
+                RowerViewModel { app.rowerService }
             }
         }
     }

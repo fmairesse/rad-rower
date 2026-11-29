@@ -11,6 +11,7 @@ internal class RadrowerApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val database by lazy { WorkoutDatabase.create(this) }
+    val rowerService by lazy { RowerServiceClient(this) }
     val exportSettings by lazy {
         WorkoutExportSettings(
             getSharedPreferences("workout_export", MODE_PRIVATE),

@@ -68,6 +68,7 @@ internal data class RowerUiState(
     val readings: Map<String, Reading> = emptyMap(),
     val message: String? = null,
     val controlling: Boolean = false,
+    val workoutActive: Boolean = false,
 ) {
     fun sessionState(now: Long): SessionState? =
         SessionState.fromCode(readings["sessionState"]?.takeIf { now - it.receivedAt <= 5_000 }?.value as? Int)
@@ -202,6 +203,25 @@ internal class RowerConnection(
                     mutableState.value = mutableState.value.copy(controlling = false)
                 }
             }
+        }
+    }
+
+    suspend fun stopAndConfirm(): Boolean {
+        val active = session ?: return false
+        val snapshot = mutableState.value
+        val steps = commandSteps(snapshot.sessionState(SystemClock.elapsedRealtime()), true) ?: return false
+        if (snapshot.connection != ConnectionState.STREAMING || snapshot.controlling) return false
+        mutableState.value = snapshot.copy(controlling = true, message = null)
+        return try {
+            runCommandSteps(steps) { step -> active.command(step.messages, step.expectedState, step.required) }
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            mutableState.value = mutableState.value.copy(message = error.message ?: "Session stop was not confirmed.")
+            false
+        } finally {
+            mutableState.value = mutableState.value.copy(controlling = false)
         }
     }
 

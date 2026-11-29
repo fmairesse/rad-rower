@@ -73,14 +73,14 @@ class ViewModelsTest {
         assertEquals(exportViewModel, store["export"])
 
         createRowerViewModel(FakeRower())
-        assertEquals(1, rower.disconnects)
+        assertEquals(0, rower.disconnects)
         workouts.value = emptyList()
         exportViewModel.changeExportEnabled(false)
         advanceUntilIdle()
         assertEquals(emptyList<Workout>(), historyViewModel.workouts.value)
         assertEquals(false, exportViewModel.exportEnabled.value)
         store.clear()
-        assertEquals(1, rower.disconnects)
+        assertEquals(0, rower.disconnects)
     }
 
     @Test fun exposesWorkoutReadErrors() = runTest(dispatcher) {
