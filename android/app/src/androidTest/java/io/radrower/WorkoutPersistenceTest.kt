@@ -166,6 +166,25 @@ class WorkoutPersistenceTest {
         assertEquals(1, writes)
     }
 
+    @Test fun historyDeletionCascadesAndProtectsRecordingWorkouts() = runBlocking {
+        val dao = database.workouts()
+        val active = Workout("active", 100, 0, lastSampleAtEpochMs = 100, lastSampleOffsetS = 0, partial = false)
+        val completed = active.copy(id = "completed", status = "completed")
+        dao.upsertWorkout(active)
+        dao.save(
+            completed,
+            WorkoutSample("completed", 0, 100, 0, 2, resistanceLevel = 1),
+            listOf(Segment("completed", 0, "rowing", 100, 200)),
+        )
+        assertEquals(0, dao.deleteHistoryWorkout("active"))
+        assertNotNull(dao.workout("active"))
+        assertEquals(1, dao.deleteHistoryWorkout("completed"))
+        assertNull(dao.workout("completed"))
+        assertTrue(dao.samples("completed").isEmpty())
+        assertTrue(dao.segments("completed").isEmpty())
+        assertEquals(0, dao.deleteHistoryWorkout("missing"))
+    }
+
     @Test fun skippedExportRemainsPending() = runBlocking {
         val dao = database.workouts()
         dao.upsertWorkout(
@@ -493,6 +512,7 @@ class WorkoutPersistenceTest {
             override suspend fun workouts() = dao.workouts()
             override suspend fun workout(id: String) = dao.workout(id)
             override suspend fun deleteWorkout(id: String) = dao.deleteWorkout(id)
+            override suspend fun deleteHistoryWorkout(id: String) = dao.deleteHistoryWorkout(id)
             override suspend fun pendingExports() = dao.pendingExports()
             override suspend fun markExported(id: String) = dao.markExported(id)
             override suspend fun samples(id: String) = dao.samples(id)

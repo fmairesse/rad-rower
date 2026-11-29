@@ -10,6 +10,13 @@ Python et Bleak (`bleak/`), avant de l’utiliser dans `android/`.
 
 ## Étape actuelle
 
+Android history allows confirmed deletion of local workouts and their samples
+and segments; recording workouts are hidden and protected from deletion.
+Health Connect records remain untouched, and an export already in progress may
+still write records. The history and persistence tests passed on an Android 16
+emulator; device behavior remains to be verified. See `WorkoutHistoryScreenTest.kt`,
+`WorkoutPersistenceTest.kt` and `android/README.md`.
+
 Android now separates connection, workout history and export state into
 `RowerViewModel`, `WorkoutHistoryViewModel` and `ExportViewModel`. The activity
 still handles permissions and disconnects on stop, including recreation. Unit

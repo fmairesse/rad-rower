@@ -122,6 +122,9 @@ internal abstract class WorkoutDao {
     @Query("DELETE FROM workouts WHERE id = :id")
     abstract suspend fun deleteWorkout(id: String): Int
 
+    @Query("DELETE FROM workouts WHERE id = :id AND status != 'recording'")
+    abstract suspend fun deleteHistoryWorkout(id: String): Int
+
     @Query("""
         SELECT * FROM workouts WHERE exported = 0 AND status = 'completed' AND partial = 0
         AND endedAtEpochMs > startedAtEpochMs

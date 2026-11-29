@@ -56,6 +56,7 @@ class WorkoutHistoryScreenTest {
                 ),
                 null,
                 {},
+                onDeleteWorkout = {},
             )
         }
         val date =
@@ -78,7 +79,7 @@ class WorkoutHistoryScreenTest {
             DateFormat
                 .getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                 .format(Date(workouts.last().startedAtEpochMs))
-        compose.setContent { WorkoutHistoryScreen(workouts, null, {}) }
+        compose.setContent { WorkoutHistoryScreen(workouts, null, {}, onDeleteWorkout = {}) }
         compose.onNodeWithTag("workoutHistory").performScrollToNode(hasText(oldest))
         compose.onNodeWithText(oldest).assertIsDisplayed()
     }
@@ -93,6 +94,7 @@ class WorkoutHistoryScreenTest {
                 ),
                 null,
                 {},
+                onDeleteWorkout = {},
             )
         }
         compose.onNodeWithText("Health Connect: pending export").assertIsDisplayed()
@@ -104,7 +106,7 @@ class WorkoutHistoryScreenTest {
     @Test fun exportSwitchReflectsAndChangesSetting() {
         var enabled by mutableStateOf(false)
         compose.setContent {
-            WorkoutHistoryScreen(emptyList(), null, {}, exportEnabled = enabled, onExportEnabledChange = { enabled = it })
+            WorkoutHistoryScreen(emptyList(), null, {}, exportEnabled = enabled, onExportEnabledChange = { enabled = it }, onDeleteWorkout = {})
         }
         compose.onNodeWithTag("healthConnectExportSwitch").assertIsOff().performClick().assertIsOn()
         compose.onNodeWithTag("healthConnectExportSwitch").performClick().assertIsOff()
@@ -112,10 +114,13 @@ class WorkoutHistoryScreenTest {
 
     @Test fun emptyAndErrorStatesAreDistinct() {
         var error by mutableStateOf<String?>(null)
-        compose.setContent { WorkoutHistoryScreen(emptyList(), error, {}) }
+        compose.setContent {
+            WorkoutHistoryScreen(emptyList(), error, {}, onDeleteWorkout = {}, deleteError = "Unable to delete workout.")
+        }
         compose.onNodeWithText("No workouts saved yet.").assertIsDisplayed()
         compose.runOnIdle { error = "Unable to read workouts." }
         compose.onNodeWithText("Unable to read workouts.").assertIsDisplayed()
+        compose.onNodeWithText("Unable to delete workout.").assertIsDisplayed()
         compose.onNodeWithText("No workouts saved yet.").assertDoesNotExist()
     }
 
@@ -133,6 +138,7 @@ class WorkoutHistoryScreenTest {
                 onStop = {},
                 workouts = listOf(workout("one")),
                 storageError = null,
+                onDeleteWorkout = {},
             )
         }
         compose.onNodeWithText("View workout history").performScrollTo().performClick()
@@ -152,5 +158,34 @@ class WorkoutHistoryScreenTest {
         }
         compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("RADROWER"))
         compose.onNodeWithText("RADROWER").assertIsDisplayed()
+    }
+
+    @Test fun deletionRequiresConfirmationAndTargetsSelectedWorkout() {
+        var workouts by mutableStateOf(listOf(workout("one"), workout("two", 1_600_000_000_000)))
+        val deleted = mutableListOf<String>()
+        compose.setContent {
+            WorkoutHistoryScreen(workouts, null, {}, onDeleteWorkout = { id ->
+                deleted += id
+                workouts = workouts.filterNot { it.id == id }
+            })
+        }
+        compose.onNodeWithTag("deleteWorkout:two").performScrollTo().performClick()
+        compose.onNodeWithText("Delete workout?").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { org.junit.Assert.assertTrue(deleted.isEmpty()) }
+        compose.onNodeWithTag("deleteWorkout:two").performClick()
+        compose.onNodeWithText("Delete").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(listOf("two"), deleted) }
+        compose.onNodeWithTag("deleteWorkout:two").assertDoesNotExist()
+        compose.onNodeWithTag("deleteWorkout:one").assertExists()
+    }
+
+    @Test fun recordingWorkoutsAreHiddenFromHistory() {
+        var workouts by mutableStateOf(listOf(workout("active").copy(status = "recording")))
+        compose.setContent { WorkoutHistoryScreen(workouts, null, {}, onDeleteWorkout = {}) }
+        compose.onNodeWithText("No workouts saved yet.").assertIsDisplayed()
+        compose.onNodeWithTag("deleteWorkout:active").assertDoesNotExist()
+        compose.runOnIdle { workouts = listOf(workout("active")) }
+        compose.onNodeWithTag("deleteWorkout:active").assertIsDisplayed()
     }
 }

@@ -8,15 +8,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -45,13 +50,15 @@ internal fun RadrowerScreens(
     exportMessage: String? = null,
     exportEnabled: Boolean = true,
     onExportEnabledChange: (Boolean) -> Unit = {},
+    onDeleteWorkout: (String) -> Unit,
+    deleteError: String? = null,
 ) {
     var showHistory by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showHistory) { showHistory = false }
     if (showHistory) {
         WorkoutHistoryScreen(
             workouts, storageError, { showHistory = false },
-            exportMessage, exportEnabled, onExportEnabledChange,
+            exportMessage, exportEnabled, onExportEnabledChange, onDeleteWorkout, deleteError,
         )
     } else {
         RowerScreen(
@@ -70,7 +77,30 @@ internal fun WorkoutHistoryScreen(
     exportMessage: String? = null,
     exportEnabled: Boolean = true,
     onExportEnabledChange: (Boolean) -> Unit = {},
+    onDeleteWorkout: (String) -> Unit,
+    deleteError: String? = null,
 ) {
+    val history = workouts?.filter { it.status != "recording" }
+    var selectedWorkoutId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedWorkout = history?.find { it.id == selectedWorkoutId }
+    if (selectedWorkout != null) {
+        val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+            .format(Date(selectedWorkout.startedAtEpochMs))
+        AlertDialog(
+            onDismissRequest = { selectedWorkoutId = null },
+            title = { Text("Delete workout?") },
+            text = { Text("Delete the workout from $date from this device? Data already sent to Health Connect will remain there.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    selectedWorkoutId = null
+                    onDeleteWorkout(selectedWorkout.id)
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { selectedWorkoutId = null }) { Text("Cancel") }
+            },
+        )
+    }
     Scaffold { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)
@@ -95,18 +125,19 @@ internal fun WorkoutHistoryScreen(
                         )
                     }
                     storageError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    deleteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     exportMessage?.let {
                         Text(it, color = MaterialTheme.colorScheme.error)
                     }
                     when {
-                        workouts == null && storageError == null -> Text("Loading workouts…")
-                        workouts != null && workouts.isEmpty() && storageError == null -> Text("No workouts saved yet.")
+                        history == null && storageError == null -> Text("Loading workouts…")
+                        history != null && history.isEmpty() && storageError == null -> Text("No workouts saved yet.")
                     }
                 }
             }
-            if (workouts != null) {
-                items(workouts, key = { it.id }) { workout ->
-                    WorkoutHistoryItem(workout)
+            if (history != null) {
+                items(history, key = { it.id }) { workout ->
+                    WorkoutHistoryItem(workout, onDelete = { selectedWorkoutId = workout.id })
                 }
             }
         }
@@ -114,7 +145,7 @@ internal fun WorkoutHistoryScreen(
 }
 
 @Composable
-private fun WorkoutHistoryItem(workout: Workout) {
+private fun WorkoutHistoryItem(workout: Workout, onDelete: () -> Unit) {
     val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
         .format(Date(workout.startedAtEpochMs))
     val status = when (workout.status) {
@@ -125,7 +156,12 @@ private fun WorkoutHistoryItem(workout: Workout) {
     }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(date, style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(date, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = onDelete, modifier = Modifier.testTag("deleteWorkout:${workout.id}")) {
+                    Icon(painterResource(R.drawable.ic_delete), contentDescription = "Delete workout")
+                }
+            }
             Text(if (workout.partial) "$status · partial" else status)
             Text("Duration: ${formatWorkoutDuration(workout.elapsedS)}")
             Text("Distance: ${workout.distanceM?.let { "${formatMetric("distanceM", it)} m" } ?: "—"}")

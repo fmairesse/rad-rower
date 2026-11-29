@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
             val exportEnabled by exportViewModel.exportEnabled.collectAsStateWithLifecycle()
             val workouts by historyViewModel.workouts.collectAsStateWithLifecycle()
             val readError by historyViewModel.readError.collectAsStateWithLifecycle()
+            val deleteError by historyViewModel.deleteError.collectAsStateWithLifecycle()
             val exportMessage by exportViewModel.exportMessage.collectAsStateWithLifecycle()
             RadRowerTheme {
                 RadrowerScreens(
@@ -145,9 +146,11 @@ class MainActivity : ComponentActivity() {
                     onStop = rowerViewModel::stopSession,
                     workouts = workouts,
                     storageError = storageError ?: readError,
+                    deleteError = deleteError,
                     exportMessage = exportMessage,
                     exportEnabled = exportEnabled,
                     onExportEnabledChange = exportViewModel::changeExportEnabled,
+                    onDeleteWorkout = historyViewModel::deleteWorkout,
                 )
             }
         }

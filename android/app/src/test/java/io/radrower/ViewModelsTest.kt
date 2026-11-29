@@ -39,8 +39,9 @@ class ViewModelsTest {
     private fun createRowerViewModel(client: FakeRower = rower) =
         RowerViewModel { client }.also { store.put("rower", it) }
 
-    private fun createHistoryViewModel() =
-        WorkoutHistoryViewModel(workouts, storageError).also { store.put("history", it) }
+    private fun createHistoryViewModel(delete: suspend (String) -> Int = { 1 }) =
+        WorkoutHistoryViewModel(workouts, storageError, delete, dispatcher, { _, _ -> })
+            .also { store.put("history", it) }
 
     private fun createExportViewModel(
         setEnabled: suspend (Boolean) -> Unit = { exportEnabled.value = it },
@@ -86,11 +87,44 @@ class ViewModelsTest {
         val viewModel = WorkoutHistoryViewModel(
             workoutsSource = flow { throw IllegalStateException("disk error") },
             storageError = storageError,
+            deleteHistoryWorkout = { 1 },
         )
         store.put("history", viewModel)
         advanceUntilIdle()
         assertNull(viewModel.workouts.value)
         assertEquals("Unable to read workouts: disk error", viewModel.readError.value)
+    }
+
+    @Test fun deletionReportsFailuresAndClearsErrorOnSuccess() = runTest(dispatcher) {
+        var result = 0
+        val deleted = mutableListOf<String>()
+        val viewModel = createHistoryViewModel {
+            deleted += it
+            result
+        }
+        viewModel.deleteWorkout("one")
+        advanceUntilIdle()
+        assertEquals("Unable to delete workout: Workout is unavailable or still recording.", viewModel.deleteError.value)
+        result = 1
+        viewModel.deleteWorkout("two")
+        advanceUntilIdle()
+        assertEquals(listOf("one", "two"), deleted)
+        assertNull(viewModel.deleteError.value)
+    }
+
+    @Test fun deletionReportsDatabaseErrorsAndRethrowsCancellation() = runTest(dispatcher) {
+        var cancelled = false
+        val viewModel = createHistoryViewModel {
+            if (cancelled) throw CancellationException()
+            throw IllegalStateException("disk error")
+        }
+        viewModel.deleteWorkout("one")
+        advanceUntilIdle()
+        assertEquals("Unable to delete workout: disk error", viewModel.deleteError.value)
+        cancelled = true
+        viewModel.deleteWorkout("one")
+        advanceUntilIdle()
+        assertEquals("Unable to delete workout: disk error", viewModel.deleteError.value)
     }
 
     @Test fun exportActionsReportFailuresAndClearMessageOnSuccess() = runTest(dispatcher) {
