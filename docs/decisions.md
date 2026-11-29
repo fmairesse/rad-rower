@@ -195,3 +195,34 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
   a resistance level; level 1 is the chosen assumption, not a measured value.
 - Scope: Android and web. Linux experimentation tools continue to report the raw
   observation.
+
+## D010 - Use a ViewModel for Android screen state
+
+- Date: 2026-11-29.
+- Status: superseded by D011.
+- Decision: `RadrowerViewModel` owns the rower connection and coordinates
+  workout observation and export settings. Compose observes its state with
+  lifecycle-aware collection. The activity retains permission requests,
+  foreground connection management and the screen-on flag.
+- Reason: separate presentation state and operations from Android UI lifecycle
+  code while retaining state across configuration changes.
+- Consequence: leaving the foreground, including activity recreation, still
+  disconnects the rower. The ViewModel disconnects again when cleared.
+  WorkManager and the application-scoped recorder remain independent of it.
+- Tests at the time used simulated dependencies.
+
+## D011 - Split Android screen state into three ViewModels
+
+- Date: 2026-11-29.
+- Status: implemented; device lifecycle behavior remains to be verified.
+- Decision: replace `RadrowerViewModel` with three activity-scoped ViewModels.
+  `RowerViewModel` owns the connection, `WorkoutHistoryViewModel` observes
+  workouts and storage errors, and `ExportViewModel` coordinates export
+  settings and scheduling. They use application services independently rather
+  than referencing one another.
+- Reason: separate responsibilities and test each area without changing the
+  activity's permission and foreground lifecycle handling.
+- Consequence: the rower still disconnects on activity stop, including
+  recreation; the recorder and WorkManager remain application-scoped and
+  independent of the ViewModels.
+- Tests: `android/app/src/test/java/io/radrower/ViewModelsTest.kt`.

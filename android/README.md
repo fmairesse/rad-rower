@@ -163,5 +163,13 @@ Build and run unit tests from the repository root:
 android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest
 ```
 
+The dashboard and history observe three activity-scoped ViewModels:
+`RowerViewModel` owns the connection, `WorkoutHistoryViewModel` observes saved
+workouts and storage errors, and `ExportViewModel` coordinates export settings.
+The activity handles permissions, foreground connection lifecycle and the
+screen-on flag. The ViewModels survive configuration changes, but the activity
+still disconnects the rower on stop, including during recreation.
+
 The local unit tests include the conversion of a saved workout and its
-samples into Health Connect records. They do not write to Health Connect.
+samples into Health Connect records, and ViewModel state and export behavior
+with simulated dependencies. They do not write to Health Connect.

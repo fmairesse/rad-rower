@@ -10,6 +10,12 @@ Python et Bleak (`bleak/`), avant de l’utiliser dans `android/`.
 
 ## Étape actuelle
 
+Android now separates connection, workout history and export state into
+`RowerViewModel`, `WorkoutHistoryViewModel` and `ExportViewModel`. The activity
+still handles permissions and disconnects on stop, including recreation. Unit
+tests use simulated dependencies; the architecture has not yet been validated
+on a device. See D011 and `ViewModelsTest.kt`.
+
 Android implementation started on 2026-11-16. The Compose dashboard now scans
 automatically for `I_RW` in the foreground, shows live metrics and offers
 start, pause, resume and stop controls. `android/app/src/main/java/io/radrower/RowerConnection.kt`

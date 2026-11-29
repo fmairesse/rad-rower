@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -33,7 +34,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,19 +49,26 @@ import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.radrower.ui.theme.RadRowerTheme
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import kotlin.time.Duration.Companion.milliseconds
 
 class MainActivity : ComponentActivity() {
-    private lateinit var rower: RowerConnection
+    private val rowerViewModel: RowerViewModel by viewModels {
+        RowerViewModel.factory(application as RadrowerApplication)
+    }
+    private val historyViewModel: WorkoutHistoryViewModel by viewModels {
+        WorkoutHistoryViewModel.factory(application as RadrowerApplication)
+    }
+    private val exportViewModel: ExportViewModel by viewModels {
+        ExportViewModel.factory(application as RadrowerApplication)
+    }
     private var foreground = false
     private var permissionRequested = false
     private var bluetoothPermissionPending = false
@@ -69,8 +76,6 @@ class MainActivity : ComponentActivity() {
     private var checkingStartupHealth = false
     private var permissionGranted by mutableStateOf(false)
     private var bluetoothEnabled by mutableStateOf(false)
-
-    private var healthExportMessage by mutableStateOf<String?>(null)
 
     private val startupHealthPermissions: Set<String>
         get() = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
@@ -83,23 +88,23 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             bluetoothPermissionPending = false
             refreshAvailability()
-            if (foreground && permissionGranted && bluetoothEnabled) rower.connect()
+            if (foreground && permissionGranted && bluetoothEnabled) rowerViewModel.connect()
             requestStartupHealthPermissions()
         }
     private val healthConnectPermissions =
         registerForActivityResult(
             PermissionController.createRequestPermissionResultContract(),
         ) { grantedPermissions ->
-            healthExportMessage = if (!grantedPermissions.containsAll(HealthConnectExport.allWritePermissions)) {
+            exportViewModel.setExportMessage(if (!grantedPermissions.containsAll(HealthConnectExport.allWritePermissions)) {
                 "Some Health Connect permissions were not granted. Reopen the app or change Health Connect permissions to enable exports."
             } else {
                 null
-            }
+            })
         }
     private val enableBluetooth =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             refreshAvailability()
-            if (foreground && permissionGranted && bluetoothEnabled) rower.connect()
+            if (foreground && permissionGranted && bluetoothEnabled) rowerViewModel.connect()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,11 +113,9 @@ class MainActivity : ComponentActivity() {
         bluetoothPermissionPending = savedInstanceState?.getBoolean("bluetoothPermissionPending") ?: false
         startupHealthChecked = savedInstanceState?.getBoolean("startupHealthChecked") ?: false
         val app = application as RadrowerApplication
-        val recorder = app.recorder
-        rower = RowerConnection(applicationContext, lifecycleScope, recorder::record, recorder::disconnect)
         enableEdgeToEdge()
         lifecycleScope.launch {
-            keepScreenOnWhileActive(window, rower.state)
+            keepScreenOnWhileActive(window, rowerViewModel.rowerState)
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -120,50 +123,31 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            val state by rower.state.collectAsState()
-            val storageError by recorder.error.collectAsState()
-            val exportEnabled by app.exportSettings.enabled.collectAsState()
-            var workouts by remember { mutableStateOf<List<Workout>?>(null) }
-            var readError by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(app) {
-                app.database
-                    .workouts()
-                    .observeWorkouts()
-                    .catch { readError = "Unable to read workouts: ${it.message ?: "database error"}" }
-                    .collect { workouts = it }
-            }
+            val state by rowerViewModel.rowerState.collectAsStateWithLifecycle()
+            val storageError by historyViewModel.storageError.collectAsStateWithLifecycle()
+            val exportEnabled by exportViewModel.exportEnabled.collectAsStateWithLifecycle()
+            val workouts by historyViewModel.workouts.collectAsStateWithLifecycle()
+            val readError by historyViewModel.readError.collectAsStateWithLifecycle()
+            val exportMessage by exportViewModel.exportMessage.collectAsStateWithLifecycle()
             RadRowerTheme {
                 RadrowerScreens(
                     state = state,
                     permissionGranted = permissionGranted,
                     bluetoothEnabled = bluetoothEnabled,
-                    bluetoothAvailable = rower.bluetoothAvailable(),
+                    bluetoothAvailable = rowerViewModel.bluetoothAvailable(),
                     onPermission = ::requestPermissions,
                     onEnableBluetooth = { enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) },
                     onRetry = {
                         refreshAvailability()
-                        if (permissionGranted && bluetoothEnabled) rower.connect()
+                        if (permissionGranted && bluetoothEnabled) rowerViewModel.connect()
                     },
-                    onToggle = { rower.control(false) },
-                    onStop = { rower.control(true) },
+                    onToggle = rowerViewModel::toggleSession,
+                    onStop = rowerViewModel::stopSession,
                     workouts = workouts,
                     storageError = storageError ?: readError,
-                    exportMessage = healthExportMessage,
+                    exportMessage = exportMessage,
                     exportEnabled = exportEnabled,
-                    onExportEnabledChange = { enabled ->
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            try {
-                                app.exportSettings.setEnabled(enabled)
-                                kotlinx.coroutines.withContext(Dispatchers.Main) { healthExportMessage = null }
-                            } catch (error: Exception) {
-                                if (error is CancellationException) throw error
-                                android.util.Log.e("MainActivity", "Unable to update workout export setting", error)
-                                kotlinx.coroutines.withContext(Dispatchers.Main) {
-                                    healthExportMessage = "Unable to update workout export: ${error.message ?: "unknown error"}"
-                                }
-                            }
-                        }
-                    },
+                    onExportEnabledChange = exportViewModel::changeExportEnabled,
                 )
             }
         }
@@ -172,21 +156,10 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         foreground = true
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val app = application as RadrowerApplication
-                app.enqueuePendingExports()
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                android.util.Log.e("MainActivity", "Unable to schedule pending workout exports", error)
-                kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    healthExportMessage = "Unable to schedule workout exports: ${error.message ?: "database error"}"
-                }
-            }
-        }
+        exportViewModel.schedulePendingExports()
         refreshAvailability()
         if (permissionGranted && bluetoothEnabled) {
-            rower.connect()
+            rowerViewModel.connect()
         } else if (!permissionGranted && !permissionRequested) {
             requestPermissions()
         }
@@ -195,13 +168,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshAvailability()
-        if (permissionGranted && bluetoothEnabled) rower.connect()
+        if (permissionGranted && bluetoothEnabled) rowerViewModel.connect()
         requestStartupHealthPermissions()
     }
 
     override fun onStop() {
         foreground = false
-        rower.disconnect()
+        rowerViewModel.disconnect()
         super.onStop()
     }
 
@@ -214,7 +187,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshAvailability() {
         permissionGranted = hasBluetoothPermissions(this)
-        bluetoothEnabled = permissionGranted && rower.bluetoothEnabled()
+        bluetoothEnabled = permissionGranted && rowerViewModel.bluetoothEnabled()
     }
 
     private fun requestPermissions() {
@@ -253,7 +226,7 @@ class MainActivity : ComponentActivity() {
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 startupHealthChecked = true
-                healthExportMessage = "Unable to access Health Connect: ${error.message ?: "request failed"}"
+                exportViewModel.setExportMessage("Unable to access Health Connect: ${error.message ?: "request failed"}")
             } finally {
                 checkingStartupHealth = false
             }

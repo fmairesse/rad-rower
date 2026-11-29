@@ -85,27 +85,36 @@ internal fun hasBluetoothPermissions(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
 
+internal interface RowerClient {
+    val state: StateFlow<RowerUiState>
+    fun bluetoothEnabled(): Boolean
+    fun bluetoothAvailable(): Boolean
+    fun connect()
+    fun disconnect()
+    fun control(stop: Boolean)
+}
+
 @SuppressLint("MissingPermission")
 internal class RowerConnection(
     private val context: Context,
     private val scope: CoroutineScope,
     private val onMetrics: (Map<String, Any?>) -> Unit = {},
     private val onDisconnect: () -> Unit = {},
-) {
+) : RowerClient {
     private val adapter: BluetoothAdapter? =
         context.getSystemService(BluetoothManager::class.java)?.adapter
     private val main = Handler(Looper.getMainLooper())
     private val mutableState = MutableStateFlow(RowerUiState())
-    val state: StateFlow<RowerUiState> = mutableState
+    override val state: StateFlow<RowerUiState> = mutableState
     private var connectionJob: Job? = null
     private var controlJob: Job? = null
     private var session: GattSession? = null
     private var generation = 0
 
-    fun bluetoothEnabled(): Boolean = adapter?.isEnabled == true
-    fun bluetoothAvailable(): Boolean = adapter != null
+    override fun bluetoothEnabled(): Boolean = adapter?.isEnabled == true
+    override fun bluetoothAvailable(): Boolean = adapter != null
 
-    fun connect() {
+    override fun connect() {
         if (connectionJob?.isActive == true) return
         if (!hasBluetoothPermissions(context)) {
             mutableState.value = mutableState.value.copy(message = "Bluetooth permission is required.")
@@ -156,7 +165,7 @@ internal class RowerConnection(
         }
     }
 
-    fun disconnect() {
+    override fun disconnect() {
         generation++
         controlJob?.cancel()
         controlJob = null
@@ -167,7 +176,7 @@ internal class RowerConnection(
         mutableState.value = mutableState.value.copy(connection = ConnectionState.DISCONNECTED, controlling = false)
     }
 
-    fun control(stop: Boolean) {
+    override fun control(stop: Boolean) {
         val active = session ?: return
         val snapshot = mutableState.value
         val rowerState = snapshot.sessionState(SystemClock.elapsedRealtime())
