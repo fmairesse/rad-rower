@@ -21,14 +21,17 @@ class WorkoutExportWorker(context: Context, params: WorkerParameters) : Coroutin
             return Result.failure()
         }
         val app = applicationContext as RadrowerApplication
+        if (!app.exportSettings.enabled.value) return Result.success()
         try {
             val dao = app.database.workouts()
             val exported = exportPendingWorkout(dao, id) { workout, samples, segments ->
+                if (!app.exportSettings.enabled.value) return@exportPendingWorkout false
                 check(HealthConnectClient.getSdkStatus(applicationContext) == HealthConnectClient.SDK_AVAILABLE) {
                     "Health Connect is unavailable or needs an update."
                 }
                 val client = HealthConnectClient.getOrCreate(applicationContext)
                 HealthConnectExport.export(client, workout, samples, segments)
+                true
             }
             if (exported) app.toastEvents.tryEmit("Workout exported to Health Connect.")
             return Result.success()
@@ -57,11 +60,11 @@ class WorkoutExportWorker(context: Context, params: WorkerParameters) : Coroutin
         internal suspend fun exportPendingWorkout(
             dao: WorkoutDao,
             id: String,
-            write: suspend (Workout, List<WorkoutSample>, List<Segment>) -> Unit,
+            write: suspend (Workout, List<WorkoutSample>, List<Segment>) -> Boolean,
         ): Boolean {
             val workout = dao.workout(id) ?: return false
             if (workout.exported || !HealthConnectExport.isEligible(workout)) return false
-            write(workout, dao.samples(id), dao.segments(id))
+            if (!write(workout, dao.samples(id), dao.segments(id))) return false
             dao.markExported(id)
             return true
         }

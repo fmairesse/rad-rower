@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by rower.state.collectAsState()
             val storageError by recorder.error.collectAsState()
+            val exportEnabled by app.exportSettings.enabled.collectAsState()
             var workouts by remember { mutableStateOf<List<Workout>?>(null) }
             var readError by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(app) {
@@ -148,6 +149,21 @@ class MainActivity : ComponentActivity() {
                     workouts = workouts,
                     storageError = storageError ?: readError,
                     exportMessage = healthExportMessage,
+                    exportEnabled = exportEnabled,
+                    onExportEnabledChange = { enabled ->
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            try {
+                                app.exportSettings.setEnabled(enabled)
+                                kotlinx.coroutines.withContext(Dispatchers.Main) { healthExportMessage = null }
+                            } catch (error: Exception) {
+                                if (error is CancellationException) throw error
+                                android.util.Log.e("MainActivity", "Unable to update workout export setting", error)
+                                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                    healthExportMessage = "Unable to update workout export: ${error.message ?: "unknown error"}"
+                                }
+                            }
+                        }
+                    },
                 )
             }
         }

@@ -152,6 +152,12 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
   workouts only after every write succeeds. Android controls task timing, and a
   force-stopped app cannot run the task until reopened. The UI shows export
   status and displays a toast when an export finishes while it is visible.
+- Export setting (2026-11-29): a persistent switch in workout history controls
+  scheduling and execution. It defaults to enabled to preserve existing
+  behavior. Disabling cancels queued and running tasks where possible; already
+  written records are not removed, and incomplete workouts remain pending.
+  Re-enabling queues eligible pending workouts. Health Connect permission
+  requests remain independent of the switch.
 - Write limits: Health Connect guidance recommends at most 1000 records per
   write request, so `insertRecords` is called in chunks of 1000. The SDK
   (androidx.health.connect:connect-client 1.1.0) caps each power sample at

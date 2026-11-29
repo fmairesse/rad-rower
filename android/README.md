@@ -77,10 +77,16 @@ No measurements are inferred for missing intervals; a sudden shutdown may lose
 pending writes. Storage errors are displayed on the dashboard. Android's
 configured app backup behavior also applies to the database.
 
-Completed, non-partial workouts with a valid time range are automatically
-queued for export to Health Connect after recording ends. **Workout history**
-shows whether each eligible workout is exported or pending; other workouts
-are not eligible. Radrower writes an
+The **Export to Health Connect** switch in **Workout history** controls
+automatic export. It is enabled by default, including after an update, and
+its value is saved. When enabled, completed, non-partial workouts with a valid
+time range are queued after recording ends. Disabling it cancels queued
+exports and requests cancellation of exports in progress; records already
+written are not removed. A workout whose export did not finish remains pending.
+Re-enabling the switch queues all eligible pending workouts. The switch does
+not revoke Health Connect permissions or change the launch permission flow.
+**Workout history** shows whether each eligible workout is exported or pending;
+other workouts are not eligible. Radrower writes an
 indoor rowing exercise session, active calories when available,
 one-second distance records derived from the rower's cumulative counter, and a
 timestamped power and heart-rate records when measured samples are available.
@@ -100,7 +106,7 @@ WorkManager persists each export independently of the app's UI, so it can run
 after the app is closed and retry failures with increasing delays. Android
 controls the exact execution time; force-stopping the app prevents background
 execution until it is opened again. Pending eligible workouts are also queued
-when the app starts. If permissions are missing, install or update Health Connect
+when the app starts if export is enabled. If permissions are missing, install or update Health Connect
 and grant the required permissions; pending exports will be retried. A toast
 reports success or a pending export while the app is visible. Failures are
 logged, and the workout remains pending until all writes succeed. Stable client
@@ -141,7 +147,7 @@ Android 14 and newer it grants the four permissions required by the test with
 To force a new export of existing eligible workouts (for example to make Health
 Sync import them again), give them new IDs on a phone connected with `adb`.
 The script resets their export flags, backs up the database first and needs a
-debug build. Reopen the app afterwards to queue the exports:
+debug build. Reopen the app afterwards to queue the exports if the switch is enabled:
 
 ```sh
 android/tools/regenerate-workout-ids.py --dry-run   # preview

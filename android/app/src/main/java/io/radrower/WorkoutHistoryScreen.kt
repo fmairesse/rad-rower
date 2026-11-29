@@ -2,6 +2,7 @@ package io.radrower
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,10 +12,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
@@ -39,13 +43,15 @@ internal fun RadrowerScreens(
     workouts: List<Workout>?,
     storageError: String?,
     exportMessage: String? = null,
+    exportEnabled: Boolean = true,
+    onExportEnabledChange: (Boolean) -> Unit = {},
 ) {
     var showHistory by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showHistory) { showHistory = false }
     if (showHistory) {
         WorkoutHistoryScreen(
             workouts, storageError, { showHistory = false },
-            exportMessage,
+            exportMessage, exportEnabled, onExportEnabledChange,
         )
     } else {
         RowerScreen(
@@ -62,6 +68,8 @@ internal fun WorkoutHistoryScreen(
     storageError: String?,
     onBack: () -> Unit,
     exportMessage: String? = null,
+    exportEnabled: Boolean = true,
+    onExportEnabledChange: (Boolean) -> Unit = {},
 ) {
     Scaffold { padding ->
         LazyColumn(
@@ -73,6 +81,19 @@ internal fun WorkoutHistoryScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onBack) { Text("Back to dashboard") }
                     Text("Workout history", style = MaterialTheme.typography.headlineMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Export to Health Connect")
+                        Switch(
+                            checked = exportEnabled,
+                            onCheckedChange = onExportEnabledChange,
+                            modifier = Modifier.testTag("healthConnectExportSwitch").semantics {
+                                contentDescription = "Export to Health Connect"
+                            },
+                        )
+                    }
                     storageError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     exportMessage?.let {
                         Text(it, color = MaterialTheme.colorScheme.error)

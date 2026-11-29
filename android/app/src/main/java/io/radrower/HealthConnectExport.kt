@@ -16,6 +16,8 @@ import androidx.health.connect.client.units.meters
 import androidx.health.connect.client.units.watts
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 internal object HealthConnectExport {
     private const val DISTANCE_WINDOW_MILLIS = 1_000L
@@ -173,7 +175,10 @@ internal object HealthConnectExport {
         }
         val records = records(workout, samples, segments)
         // Retries are idempotent thanks to stable client record IDs, so chunking is safe.
-        records.chunked(MAX_RECORDS_PER_INSERT).forEach { client.insertRecords(it) }
+        records.chunked(MAX_RECORDS_PER_INSERT).forEach {
+            currentCoroutineContext().ensureActive()
+            client.insertRecords(it)
+        }
     }
 
     private data class DistancePoint(val timestamp: Long, val offsetSeconds: Int, val meters: Double)

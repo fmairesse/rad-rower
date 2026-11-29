@@ -84,6 +84,13 @@ tests cover interpolation, pauses, resets, calorie records and the absence of
 speed records. The current Health Connect layout still needs device and
 downstream-app validation.
 
+Workout history now has a persistent Health Connect export switch, enabled by
+default. Disabling it cancels scheduled exports where possible; already written
+records remain, and unfinished exports stay pending. Re-enabling queues eligible
+pending workouts. Local recording and the permission flow remain independent.
+See `WorkoutExportSettingsTest.kt`, `WorkoutHistoryScreenTest.kt` and
+`android/README.md`; real-device behavior remains to be verified.
+
 On 2026-11-28, the user confirmed that doubled distances in Strava and
 Intervals.icu were caused by Google Fit writing back records read from Health
 Connect; revoking Google Fit's write permissions resolved the issue. For the

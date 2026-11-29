@@ -1,6 +1,7 @@
 package io.radrower
 
 import androidx.room.Room
+import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -157,11 +158,65 @@ class WorkoutPersistenceTest {
         assertTrue(WorkoutExportWorker.exportPendingWorkout(dao, "pending") { workout, _, _ ->
             assertEquals("pending", workout.id)
             writes++
+            true
         })
         assertTrue(dao.workout("pending")!!.exported)
-        assertFalse(WorkoutExportWorker.exportPendingWorkout(dao, "pending") { _, _, _ -> writes++ })
-        assertFalse(WorkoutExportWorker.exportPendingWorkout(dao, "partial") { _, _, _ -> writes++ })
+        assertFalse(WorkoutExportWorker.exportPendingWorkout(dao, "pending") { _, _, _ -> writes++; true })
+        assertFalse(WorkoutExportWorker.exportPendingWorkout(dao, "partial") { _, _, _ -> writes++; true })
         assertEquals(1, writes)
+    }
+
+    @Test fun skippedExportRemainsPending() = runBlocking {
+        val dao = database.workouts()
+        dao.upsertWorkout(
+            Workout(
+                "pending", 100, 0, endedAtEpochMs = 200, lastSampleAtEpochMs = 200,
+                lastSampleOffsetS = 0, status = "completed", partial = false,
+            ),
+        )
+        assertFalse(WorkoutExportWorker.exportPendingWorkout(dao, "pending") { _, _, _ -> false })
+        assertFalse(dao.workout("pending")!!.exported)
+        assertEquals(listOf("pending"), dao.pendingExports().map { it.id })
+    }
+
+    @Test fun enablingExportSchedulesOnlyEligiblePendingWorkouts() = runBlocking {
+        val dao = database.workouts()
+        val preferences = context.getSharedPreferences("export-persistence-test", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        try {
+            val writes = mutableListOf<String>()
+            fun settings() = WorkoutExportSettings(
+                preferences,
+                enqueuePending = {
+                    dao.pendingExports().forEach { pending ->
+                        WorkoutExportWorker.exportPendingWorkout(dao, pending.id) { workout, _, _ ->
+                            writes += workout.id
+                            true
+                        }
+                    }
+                },
+                cancelPending = {},
+            )
+            val initial = settings()
+            initial.setEnabled(false)
+            val workout = Workout(
+                "pending", 100, 0, endedAtEpochMs = 200, lastSampleAtEpochMs = 200,
+                lastSampleOffsetS = 0, status = "completed", partial = false,
+            )
+            dao.upsertWorkout(workout)
+            dao.upsertWorkout(workout.copy(id = "exported", exported = true))
+            dao.upsertWorkout(workout.copy(id = "partial", partial = true))
+            initial.enqueueIfEnabled()
+            assertTrue(writes.isEmpty())
+            assertFalse(dao.workout("pending")!!.exported)
+
+            settings().setEnabled(true)
+            assertEquals(listOf("pending"), writes)
+            assertTrue(dao.workout("pending")!!.exported)
+            assertFalse(dao.workout("partial")!!.exported)
+        } finally {
+            preferences.edit().clear().commit()
+        }
     }
 
     @Test fun signalsCompletionAfterSaving() = runBlocking {

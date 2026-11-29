@@ -1,6 +1,7 @@
 package io.radrower
 
 import android.app.Application
+import androidx.work.WorkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -10,6 +11,18 @@ internal class RadrowerApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val database by lazy { WorkoutDatabase.create(this) }
+    val exportSettings by lazy {
+        WorkoutExportSettings(
+            getSharedPreferences("workout_export", MODE_PRIVATE),
+            enqueuePending = {
+                database.workouts().pendingExports().forEach { WorkoutExportWorker.enqueue(this, it.id) }
+            },
+            cancelPending = {
+                WorkManager.getInstance(this)
+                    .cancelAllWorkByTag(WorkoutExportWorker::class.java.name).result.get()
+            },
+        )
+    }
     val recorder by lazy {
         WorkoutRecorder(
             database.workouts(),
@@ -20,6 +33,6 @@ internal class RadrowerApplication : Application() {
     }
 
     suspend fun enqueuePendingExports() {
-        database.workouts().pendingExports().forEach { WorkoutExportWorker.enqueue(this, it.id) }
+        exportSettings.enqueueIfEnabled()
     }
 }

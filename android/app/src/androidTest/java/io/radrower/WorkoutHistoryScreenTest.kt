@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -95,7 +97,16 @@ class WorkoutHistoryScreenTest {
         compose.onNodeWithText("Health Connect: pending export").assertIsDisplayed()
         compose.onNodeWithText("Health Connect: exported").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Health Connect: not eligible").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Export to Health Connect").assertDoesNotExist()
+        compose.onNodeWithTag("healthConnectExportSwitch").assertIsOn()
+    }
+
+    @Test fun exportSwitchReflectsAndChangesSetting() {
+        var enabled by mutableStateOf(false)
+        compose.setContent {
+            WorkoutHistoryScreen(emptyList(), null, {}, exportEnabled = enabled, onExportEnabledChange = { enabled = it })
+        }
+        compose.onNodeWithTag("healthConnectExportSwitch").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithTag("healthConnectExportSwitch").performClick().assertIsOff()
     }
 
     @Test fun emptyAndErrorStatesAreDistinct() {
