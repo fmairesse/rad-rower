@@ -8,7 +8,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 import java.util.TimeZone
 import java.util.UUID
 import kotlin.math.max
@@ -230,19 +229,13 @@ internal class WorkoutRecorder(
                 cadenceSampleCount = cadenceSampleCount,
                 averageCadenceSpm =
                     if (cadenceSampleCount > 0) round2(cadenceTotalSpm / cadenceSampleCount) else null,
+                averagePowerW = metric("averageWatts") ?: workout.averagePowerW,
+                rowerAveragePaceSPer500M =
+                    metric("averagePace") ?: workout.rowerAveragePaceSPer500M,
+                caloriesPerHour = metric("caloriesPerHour") ?: workout.caloriesPerHour,
                 averageSpeedKmh = if (hasAverage) round2(distanceM / elapsedS * 3.6) else null,
                 averagePaceSPer500M = if (hasAverage) round2(elapsedS * 500 / distanceM) else null,
             )
-        val unvalidatedMetrics = JSONObject()
-        listOf("averageWatts", "paused", "caloriesPerHour", "averagePace").forEach { key ->
-            if (key in event.values) {
-                when (val value = event.values[key]) {
-                    null -> unvalidatedMetrics.put(key, JSONObject.NULL)
-                    is Number -> unvalidatedMetrics.put(key, value)
-                    else -> error("Unsupported unvalidated workout metric: $key")
-                }
-            }
-        }
         val sample = WorkoutSample(
             workoutId = workout.id,
             sequence = workout.sampleCount,
@@ -259,7 +252,6 @@ internal class WorkoutRecorder(
             paceSPer500M = metric("paceSPer500M"),
             speedKmh = metric("speedKmh"),
             heartBeatBpm = metric("heartRateBpm")?.toInt()?.takeIf { it > 0 },
-            unvalidatedMetricsJson = unvalidatedMetrics.takeIf { it.length() > 0 }?.toString(),
         )
         val segmentType = when (sampleState) {
             SessionState.IN_PROGRESS.code -> "rowing"

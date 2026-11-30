@@ -71,6 +71,10 @@ states are saved as timestamped samples; the summary keeps the highest
 cumulative counters when the rower resets them at the end. Open **Workout
 history** from the home screen or workout screen to see saved workouts, newest
 first, with their start date and time, duration, distance and calories.
+The rower's reported average power and average pace, and the calorie-rate
+estimate, are stored in the workout summary rather than in per-sample JSON.
+Rower-reported average pace is separate from pace calculated using distance
+and elapsed time.
 Duration is the elapsed time reported by the rower; unavailable values are
 shown as a dash. Recording,
 interrupted and partial workouts remain visible with their status. A workout

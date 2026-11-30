@@ -50,9 +50,14 @@ phone and exact test conditions were not specified.
 Workouts and timestamped samples are now stored locally in Room/SQLite, with
 interrupted-workout recovery and storage errors displayed in the dashboard.
 On 2026-11-19, the sample JSON payload was replaced by typed columns with
-unit-bearing names; schema version 1 was reset before release. `averageWatts`,
-`paused`, `caloriesPerHour` and `averagePace` remain exposed by the protocol and
-are persisted together in `unvalidatedMetricsJson`. The Bluetooth layer always
+unit-bearing names; schema version 1 was reset before release. Rower-reported
+`averageWatts` is saved as `averagePowerW` on the workout rather than in
+sample data. Rower-reported `averagePace` and the derived `caloriesPerHour`
+are saved in workout columns as well; rower average pace remains distinct from
+pace calculated using cumulative distance and elapsed time. The old flexible
+sample JSON is no longer stored. Room migration 5 to 6 adds all three summary
+columns, migrates legacy summary metrics, and removes the sample JSON while
+preserving typed sample fields. The Bluetooth layer always
 provides a numeric resistance level (default 1, then the last valid level) and
 normalizes rower state 10 to `IDLE`. The same unit-bearing metric names and
 Bluetooth normalization are now used by the web application.

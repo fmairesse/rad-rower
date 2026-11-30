@@ -105,9 +105,11 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
   unit-bearing names instead of a per-sample JSON object that repeats every key.
 - Consequence: Kotlin properties and Room columns use camel-case unit suffixes,
   such as `powerW`, `distanceM`, and `elapsedS`; metric uncertainty is not hidden
-  in an untyped payload. The protocol continues to expose `averageWatts`, `paused`,
-  `caloriesPerHour`, and `averagePace`, but their insufficiently validated
-  interpretations are retained only in `unvalidatedMetricsJson`. Mark disconnected or recovered
+  in an untyped payload. The rower's `averageWatts` is persisted as
+  `averagePowerW` on the workout. Rower-reported average pace is stored
+  separately from pace calculated from elapsed time and distance, and the
+  calories-per-hour estimate is stored on the workout. Flexible per-sample JSON
+  is not persisted; the old `paused` value is no longer stored. Mark disconnected or recovered
   unfinished recordings as interrupted; mark recordings first observed in
   progress without a preceding idle state as partial. Calculate average speed
   and pace from rower-reported active elapsed time and cumulative distance, not
@@ -119,6 +121,10 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
   reinstalled. Room exports the replacement schema to `android/app/schemas/`.
   It was reset again on 2026-11-19 to add workout segments.
 - Tests: `android/app/src/androidTest/java/io/radrower/WorkoutPersistenceTest.kt`.
+- Schema update (2026-11-30): one 5-to-6 migration adds
+  `averagePowerW`, `rowerAveragePaceSPer500M`, and `caloriesPerHour` to
+  workouts, migrates the latest non-null legacy summary metrics, and removes
+  `unvalidatedMetricsJson` from samples while retaining their typed fields.
 
 ## D008 - Export completed Android workouts to Health Connect
 

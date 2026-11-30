@@ -75,17 +75,15 @@ class WorkoutPersistenceTest {
         assertEquals(100.0, workout.distanceM!!, 0.0)
         assertEquals(10.0, workout.caloriesKcal!!, 0.0)
         assertEquals(24.0, workout.averageCadenceSpm!!, 0.0)
+        assertEquals(110.0, workout.averagePowerW!!, 0.0)
+        assertEquals(145.0, workout.rowerAveragePaceSPer500M!!, 0.0)
+        assertEquals(800.0, workout.caloriesPerHour!!, 0.0)
         val samples = dao.samples(workout.id)
         assertEquals(6, samples.size)
         assertEquals(samples.size, workout.sampleCount)
         assertEquals((0..5).toList(), samples.map { it.sequence })
         assertEquals(120.0, samples[1].powerW!!, 0.0)
         assertEquals(24.0, samples[1].cadenceSpm!!, 0.0)
-        val unvalidated = JSONObject(requireNotNull(samples[1].unvalidatedMetricsJson))
-        assertEquals(110, unvalidated.getInt("averageWatts"))
-        assertEquals(5, unvalidated.getInt("paused"))
-        assertEquals(800, unvalidated.getInt("caloriesPerHour"))
-        assertEquals(145, unvalidated.getInt("averagePace"))
         assertTrue(samples.all { it.resistanceLevel == 1 })
         assertNull(samples[3].powerW)
         val segments = dao.segments(workout.id)
@@ -139,6 +137,7 @@ class WorkoutPersistenceTest {
             .addMigrations(
                 WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3,
                 WorkoutDatabase.MIGRATION_3_4, WorkoutDatabase.MIGRATION_4_5,
+                WorkoutDatabase.MIGRATION_5_6,
             ).build()
         assertTrue(database.workouts().workout("old")!!.exported)
         assertTrue(database.workouts().pendingExports().isEmpty())
@@ -164,11 +163,13 @@ class WorkoutPersistenceTest {
         raw.close()
 
         database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
-            .addMigrations(WorkoutDatabase.MIGRATION_4_5).build()
+            .addMigrations(
+                WorkoutDatabase.MIGRATION_4_5, WorkoutDatabase.MIGRATION_5_6,
+            ).build()
         val dao = database.workouts()
         assertEquals(
             listOf(
-                WorkoutSample("old", 0, 100, 3600, 2, 100.0, 20.0, 3, 10.0, 4.0, 5.0, 6.0, 7.0, 8.0, """{"paused":1}""", 120),
+                WorkoutSample("old", 0, 100, 3600, 2, 100.0, 20.0, 3, 10.0, 4.0, 5.0, 6.0, 7.0, 8.0, 120),
                 WorkoutSample("old", 1, 200, 0, 3, resistanceLevel = 1),
             ),
             dao.samples("old"),
@@ -179,6 +180,41 @@ class WorkoutPersistenceTest {
         }
         dao.deleteWorkout("old")
         assertTrue(dao.samples("old").isEmpty())
+    }
+
+    @Test fun migrationMovesSummaryMetricsAndDropsSampleJsonWithoutLosingData() = runBlocking {
+        val raw = createOldDatabase(5)
+        raw.execSQL(
+            """INSERT INTO workouts (id, startedAtEpochMs, startedOffsetS, lastSampleAtEpochMs,
+                lastSampleOffsetS, status, partial, sampleCount, activeMs, cadenceTotalSpm, cadenceSampleCount)
+                VALUES ('old', 100, 0, 200, 0, 'completed', 0, 1, 0, 0, 0)""",
+        )
+        raw.execSQL(
+            """INSERT INTO samples (workoutId, sequence, timestampEpochMs, offsetS, sessionState,
+                powerW, distanceM, resistanceLevel, unvalidatedMetricsJson)
+                VALUES ('old', 0, 200, 0, 4, 123, 80, 1,
+                    '{"averageWatts":110,"averagePace":145,"caloriesPerHour":800,"paused":5}')""",
+        )
+        raw.close()
+
+        database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
+            .addMigrations(WorkoutDatabase.MIGRATION_5_6).build()
+        val dao = database.workouts()
+        val workout = requireNotNull(dao.workout("old"))
+        assertEquals(110.0, workout.averagePowerW!!, 0.0)
+        assertEquals(145.0, workout.rowerAveragePaceSPer500M!!, 0.0)
+        assertEquals(800.0, workout.caloriesPerHour!!, 0.0)
+        assertEquals(123.0, dao.samples("old").single().powerW!!, 0.0)
+        assertEquals(80.0, dao.samples("old").single().distanceM!!, 0.0)
+        database.openHelper.readableDatabase.query("PRAGMA table_info(workouts)").use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            assertTrue(generateSequence { if (cursor.moveToNext()) cursor.getString(nameIndex) else null }
+                .any { it == "averagePowerW" })
+        }
+        database.openHelper.readableDatabase.query("PRAGMA table_info(samples)").use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            while (cursor.moveToNext()) assertNotEquals("unvalidatedMetricsJson", cursor.getString(nameIndex))
+        }
     }
 
     @Test fun exportsOnlyPendingEligibleWorkoutsAndMarksOnlyAfterSuccess() = runBlocking {
