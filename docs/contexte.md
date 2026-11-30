@@ -1,6 +1,6 @@
 # Contexte du projet
 
-Dernière mise à jour : 2026-11-29.
+Dernière mise à jour : 2026-11-30.
 
 ## Objectif
 
@@ -135,6 +135,14 @@ unexplained. The opt-in experiment at
 `android/app/src/androidTest/java/io/radrower/HealthSyncExperimentTest.kt`
 inserts a synthetic rowing session with pause segments, power samples and
 individual distance records; it is separate from the production export.
+On 2026-11-30, two synthetic Health Connect experiments on the connected
+Pixel 3a sent cadence samples aligned with power samples: first as
+`CyclingPedalingCadenceRecord`, then as `StepsCadenceRecord`. Neither
+Intervals.icu nor Strava displayed the cadence sent in either experiment, so
+neither record type provided a usable rowing-stroke cadence trace in those
+downstream apps. This is an observation about downstream display, not proof
+that Health Connect did not store the records. The synthetic cadence records
+remain in Health Connect; the experiment does not delete existing records.
 Before re-exporting an old workout, remove its old Radrower data in Health
 Connect to avoid retaining old distance records.
 
