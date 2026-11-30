@@ -27,6 +27,10 @@ distance export; instrumented tests cover Room continuity on an
 Android 16 emulator. The service lifecycle, permissions, reconnection and stop
 commands have not yet been validated on a real device and rower. See D012,
 `RowerTrackingTest.kt`, `WorkoutPersistenceTest.kt` and `android/README.md`.
+`android/tools/backup-db.sh` now creates a validated, standalone SQLite backup
+from a connected phone; it requires a debuggable build and force-stops the app,
+so it must only be run when no workout is active. Device execution remains to
+be verified.
 
 On 2026-11-29, the Android instrumented suite passed on an isolated Android 16
 emulator at two display densities: 37 tests passed and three opt-in Health

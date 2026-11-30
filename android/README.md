@@ -111,6 +111,20 @@ interpolated across them on export. A sudden shutdown may lose pending writes.
 Storage errors are displayed on the dashboard. Android's configured app backup
 behavior also applies to the database.
 
+To make a standalone backup of the database from a connected phone, run:
+
+```sh
+android/tools/backup-db.sh ./backups/workouts.db
+# If multiple devices are connected:
+android/tools/backup-db.sh ./backups/workouts.db --serial DEVICE
+```
+
+The output file must not already exist. The script requires a debuggable
+Radrower build and `python3`; it force-stops the app to copy the database and
+its SQLite journal consistently, then validates the resulting file. Do not run
+it during an active workout. The backup file contains personal workout data;
+store it somewhere private.
+
 The **Export to Health Connect** switch in **Workout history** controls
 automatic export. It is enabled by default, including after an update, and
 its value is saved. When enabled, completed, non-partial workouts with a valid
