@@ -9,10 +9,12 @@ import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.PowerRecord
 import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.SpeedRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.units.kilocalories
 import androidx.health.connect.client.units.meters
+import androidx.health.connect.client.units.metersPerSecond
 import androidx.health.connect.client.units.watts
 import java.time.Instant
 import java.time.ZoneOffset
@@ -27,6 +29,7 @@ internal object HealthConnectExport {
         HealthPermission.getWritePermission(DistanceRecord::class),
         HealthPermission.getWritePermission(ActiveCaloriesBurnedRecord::class),
         HealthPermission.getWritePermission(PowerRecord::class),
+        HealthPermission.getWritePermission(SpeedRecord::class),
         HealthPermission.getWritePermission(HeartRateRecord::class),
     )
 
@@ -53,6 +56,9 @@ internal object HealthConnectExport {
         }
         if (activeMetricSamples(workout, samples) { it.powerW }.isNotEmpty()) {
             add(HealthPermission.getWritePermission(PowerRecord::class))
+        }
+        if (activeMetricSamples(workout, samples) { it.speedKmh }.isNotEmpty()) {
+            add(HealthPermission.getWritePermission(SpeedRecord::class))
         }
         if (heartRateSamples(workout, samples).isNotEmpty()) {
             add(HealthPermission.getWritePermission(HeartRateRecord::class))
@@ -153,6 +159,19 @@ internal object HealthConnectExport {
                 metadata = metadata("radrower:${workout.id}:heart-rate"),
             )
         }
+        val speedSamples = activeMetricSamples(workout, samples) { it.speedKmh }.map { (timestampEpochMs, speedKmh) ->
+            SpeedRecord.Sample(Instant.ofEpochMilli(timestampEpochMs), (speedKmh / 3.6).metersPerSecond)
+        }
+        if (speedSamples.isNotEmpty()) {
+            records += SpeedRecord(
+                startTime = start,
+                startZoneOffset = startOffset,
+                endTime = end,
+                endZoneOffset = endOffset,
+                samples = speedSamples,
+                metadata = metadata("radrower:${workout.id}:speed"),
+            )
+        }
         return records
     }
 
@@ -249,7 +268,8 @@ internal object HealthConnectExport {
         val endAtEpochMs = workout.endedAtEpochMs ?: return emptyMap()
         val activeSamples = sortedMapOf<Long, Double>()
         for (sample in samples.sortedBy { it.sequence }) {
-            if (sample.sessionState != SessionState.IN_PROGRESS.code ||
+            if (sample.workoutId != workout.id ||
+                sample.sessionState != SessionState.IN_PROGRESS.code ||
                 sample.timestampEpochMs !in startAtEpochMs..endAtEpochMs
             ) continue
             val value = metric(sample) ?: continue

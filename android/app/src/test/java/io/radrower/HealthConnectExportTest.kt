@@ -51,7 +51,7 @@ class HealthConnectExportTest {
     )
 
     @Test
-    fun exportsSessionActiveCaloriesAndPowerButNoSpeedOrLaps() {
+    fun exportsSessionActiveCaloriesAndMetricSamples() {
         val workout = workout(distanceM = null)
         val samples = listOf(
             sample(0, 0, powerW = 100.0, speedKmh = 18.0, heartBeatBpm = 120),
@@ -77,15 +77,19 @@ class HealthConnectExportTest {
 
         val power = records.filterIsInstance<PowerRecord>().single()
         val heartRate = records.filterIsInstance<HeartRateRecord>().single()
+        val speed = records.filterIsInstance<SpeedRecord>().single()
         assertEquals(listOf(120L, 125L), heartRate.samples.map { it.beatsPerMinute })
         assertEquals(listOf(start, start + 1_000), power.samples.map { it.time.toEpochMilli() })
-        assertTrue(records.none { it is SpeedRecord })
+        assertEquals(listOf(start, start + 1_000), speed.samples.map { it.time.toEpochMilli() })
+        assertEquals(listOf(5.0, 6.0), speed.samples.map { it.speed.inMetersPerSecond })
+        assertEquals("radrower:workout:speed", speed.metadata.clientRecordId)
         assertEquals(
             setOf(
                 "android.permission.health.WRITE_EXERCISE",
                 "android.permission.health.WRITE_ACTIVE_CALORIES_BURNED",
                 "android.permission.health.WRITE_POWER",
                 "android.permission.health.WRITE_HEART_RATE",
+                "android.permission.health.WRITE_SPEED",
             ),
             HealthConnectExport.permissionsFor(workout, samples),
         )
@@ -96,8 +100,34 @@ class HealthConnectExportTest {
                 "android.permission.health.WRITE_ACTIVE_CALORIES_BURNED",
                 "android.permission.health.WRITE_POWER",
                 "android.permission.health.WRITE_HEART_RATE",
+                "android.permission.health.WRITE_SPEED",
             ),
             HealthConnectExport.allWritePermissions,
+        )
+    }
+
+    @Test
+    fun exportsOnlyFiniteNonnegativeSpeedSamplesDuringThisWorkoutWhileActive() {
+        val workout = workout(distanceM = null).copy(caloriesKcal = null)
+        val samples = listOf(
+            sample(0, 0, speedKmh = 18.0),
+            sample(1, 1_000, speedKmh = 21.6),
+            sample(2, 2_000, speedKmh = 30.0, sessionState = SessionState.PAUSED.code),
+            sample(3, -1, speedKmh = 25.2),
+            sample(4, 10_001, speedKmh = 25.2),
+            sample(5, 3_000, speedKmh = Double.NaN),
+            sample(6, 4_000, speedKmh = -1.0),
+            sample(7, 5_000, speedKmh = 72.0, id = "other"),
+        )
+
+        val records = HealthConnectExport.records(workout, samples)
+
+        val speed = records.filterIsInstance<SpeedRecord>().single()
+        assertEquals(listOf(start, start + 1_000), speed.samples.map { it.time.toEpochMilli() })
+        assertEquals(listOf(5.0, 6.0), speed.samples.map { it.speed.inMetersPerSecond })
+        assertEquals(
+            setOf("android.permission.health.WRITE_EXERCISE", "android.permission.health.WRITE_SPEED"),
+            HealthConnectExport.permissionsFor(workout, samples),
         )
     }
 

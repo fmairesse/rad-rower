@@ -138,24 +138,30 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
 ## D008 - Export completed Android workouts to Health Connect
 
 - Date: 2026-11-16.
-- Status: implemented; the current one-second distance layout still needs
+- Status: implemented; the current one-minute distance layout still needs
   validation with a real workout and downstream apps.
 - Decision: automatically queue an export after a completed, non-partial
   workout with a valid time range. Write an indoor rowing `ExerciseSessionRecord`
   with rowing and pause segments, an active-calorie record when available,
-  one-second distance records, and timestamped power samples. Do not write
-  exercise laps or `SpeedRecord`s.
+  one-minute distance records interpolated from cumulative readings, and
+  timestamped power and speed samples from the active workout. Do not write
+  exercise laps.
 - Reason: make the already-persisted local summary available to fitness apps
-  without making Health Connect a prerequisite for recording.
-- Privacy and retries: request all four Health Connect write
+  without making Health Connect a prerequisite for recording. Restore
+  `SpeedRecord` samples because, without them, Intervals.icu displays a flat
+  speed curve; an earlier synthetic speed-series experiment produced a curve
+  there.
+- Privacy and retries: request all six Health Connect write
   permissions at app launch when available. Never read Health Connect records. Use stable
   client record IDs and versions so retrying the same immutable workout does
   not create a second copy. Distance readings are processed only during active
   stretches; counter decreases and pause readings are ignored.
-  Interpolate cumulative distance at one-second boundaries between valid
+  Convert speed samples from km/h to m/s and include only finite, nonnegative
+  values in the active workout time range. Interpolate cumulative distance at
+  one-minute boundaries between valid
   readings, with a possibly shorter final interval per stretch; omit intervals
   with no positive distance. Distance client IDs are stable by interval and
-  the record version is 8. The exercise session version is 4. Old records from
+  the record version is 9. The exercise session version is 4. Old records from
   earlier exports are not deleted automatically, so remove old Radrower data
   before re-exporting to avoid duplicate distance.
 - Background export (2026-11-23): WorkManager queues one unique task per
@@ -176,7 +182,7 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
 - Write limits: Health Connect guidance recommends at most 1000 records per
   write request, so `insertRecords` is called in chunks of 1000. The SDK
   (androidx.health.connect:connect-client 1.1.0) caps each power sample at
-  0-100000 W. One-second distance windows can produce many records; whether
+  0-100000 W. One-minute distance windows can produce many records; whether
   Health Connect and downstream apps handle long workouts as expected is
   unverified.
 - Segments (2026-11-19): persist rowing and pause intervals at observed state

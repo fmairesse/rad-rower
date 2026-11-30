@@ -127,7 +127,7 @@ class HealthConnectExportTest {
     }
 
     @Test
-    fun exportsPowerButNeverSpeedRecordsOrSpeedPermission() {
+    fun exportsPowerAndSpeedSamplesWithTheirPermissions() {
         val workout = workout(distanceM = null, caloriesKcal = 0.0)
         val samples = listOf(
             sample(0, workout.startedAtEpochMs, sessionState = 2, powerW = 100, speedKmh = 18),
@@ -136,12 +136,17 @@ class HealthConnectExportTest {
         val records = HealthConnectExport.records(workout, samples)
 
         assertEquals(1, records.filterIsInstance<PowerRecord>().size)
-        assertTrue(records.none { it is SpeedRecord })
+        val speed = records.filterIsInstance<SpeedRecord>().single()
+        assertEquals(listOf(5.0, 6.0), speed.samples.map { it.speed.inMetersPerSecond })
         assertEquals(
-            setOf("android.permission.health.WRITE_EXERCISE", "android.permission.health.WRITE_POWER"),
+            setOf(
+                "android.permission.health.WRITE_EXERCISE",
+                "android.permission.health.WRITE_POWER",
+                "android.permission.health.WRITE_SPEED",
+            ),
             HealthConnectExport.permissionsFor(workout, samples),
         )
-        assertFalse("android.permission.health.WRITE_SPEED" in HealthConnectExport.allWritePermissions)
+        assertTrue("android.permission.health.WRITE_SPEED" in HealthConnectExport.allWritePermissions)
     }
 
     @Test

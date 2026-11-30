@@ -111,9 +111,9 @@ emulator; the recording has not yet been tested on the real rower. Completed,
 non-partial workouts are exported to Health Connect as an
 indoor rowing session with active calories, one-minute distance records
 interpolated from active counter readings, and timestamped power measurements
-while active. Exercise laps and speed records are not exported.
+and speed measurements from active samples. Exercise laps are not exported.
 At launch, the app requests Bluetooth permissions and, when Health Connect is
-available, all four Health Connect write permissions. Missing permissions can
+available, all six Health Connect write permissions. Missing permissions can
 requested again on reopening, and local recording remains independent. The
 startup permission flow has not yet been validated on a device.
 A previous production layout was inserted and removed synthetically on an
@@ -143,12 +143,13 @@ emulator, and the local export conversion tests pass. See
 
 The current production Health Connect export writes active-calorie records,
 one-minute distance records interpolated between cumulative counter
-readings in active stretches, and active power samples. It no longer writes
-exercise laps or speed records. Counter decreases and pause readings are
+readings in active stretches, and active power and speed samples. It does not
+write exercise laps. Speed samples are converted from km/h to m/s and filtered
+to the active workout time range. Counter decreases and pause readings are
 ignored; the final distance interval in an active stretch may be shorter than
 one minute, and zero-distance intervals are omitted. Focused local conversion
-tests cover interpolation, pauses, resets, calorie records and the absence of
-speed records. The current Health Connect layout still needs device and
+tests cover interpolation, pauses, resets, calorie records and speed sample
+conversion/filtering. The current Health Connect layout still needs device and
 downstream-app validation.
 
 Workout history now has a persistent Health Connect export switch, enabled by
