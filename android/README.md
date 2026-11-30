@@ -134,6 +134,11 @@ its SQLite journal consistently, then validates the resulting file. Do not run
 it during an active workout. The backup file contains personal workout data;
 store it somewhere private.
 
+`radrower.sqlite` is a phone backup from 2026-11-30 intended for Git. It
+contains 15 workouts; only one has samples (1,996), for a 10,009 m workout.
+The other 14 have no samples. It contains personal workout data, including
+timestamps and measurements, and should only be shared intentionally.
+
 ### Reconstruct workout summaries from Intervals.icu
 
 ```sh
@@ -146,8 +151,8 @@ python3 -m unittest discover -s android/tools -p 'test_import_intervals_csv.py'
 
 Run these commands from the repository root. Generation uses Python 3.10+ and
 the system's `Europe/Paris` time-zone data, with no external Python packages or
-phone required. Keep CSV exports, reconstructed databases and backups outside
-Git. Existing output paths are never overwritten.
+phone required. Keep CSV exports, reconstructed databases and other backups
+outside Git. Existing output paths are never overwritten.
 
 The CSV must contain `id`, `Date`, `Distance`, `Moving Time`, `Avg HR`,
 `Avg Power`, `Avg Speed`, `Calories`, and `Pace`. UTF-8 BOM, reordered headers

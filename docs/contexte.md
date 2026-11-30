@@ -10,6 +10,12 @@ Python et Bleak (`bleak/`), avant de l’utiliser dans `android/`.
 
 ## Étape actuelle
 
+On 2026-11-30, `android/tools/backup-db.sh` exported the phone database to
+`android/radrower.sqlite` with user approval. SQLite integrity and foreign keys
+passed: 15 workouts are present, including one 10,009 m workout with 1,996
+samples; the other 14 have no samples. The backup contains personal workout
+data and is intended for Git at the user's request.
+
 `android/tools/import-intervals-csv.py` now reconstructs workout summaries from
 validated Intervals.icu CSV files using the current Room schema. Paris local
 dates are converted to UTC; ends are estimated from moving time. Imported
@@ -54,8 +60,8 @@ commands have not yet been validated on a real device and rower. See D012,
 `RowerTrackingTest.kt`, `WorkoutPersistenceTest.kt` and `android/README.md`.
 `android/tools/backup-db.sh` now creates a validated, standalone SQLite backup
 from a connected phone; it requires a debuggable build and force-stops the app,
-so it must only be run when no workout is active. Device execution remains to
-be verified.
+so it must only be run when no workout is active. Device execution succeeded
+on 2026-11-30.
 
 On 2026-11-29, the Android instrumented suite passed on an isolated Android 16
 emulator at two display densities: 37 tests passed and three opt-in Health
