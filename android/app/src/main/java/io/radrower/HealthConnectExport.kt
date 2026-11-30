@@ -22,7 +22,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 internal object HealthConnectExport {
-    private const val DISTANCE_WINDOW_MILLIS = 60_000L
+    private const val DISTANCE_RECORD_THRESHOLD_METERS = 50.0
 
     val allWritePermissions: Set<String> = setOf(
         HealthPermission.getWritePermission(ExerciseSessionRecord::class),
@@ -37,7 +37,7 @@ internal object HealthConnectExport {
     private const val MAX_RECORDS_PER_INSERT = 1_000
 
     // Bumped when the distance record layout changes so that re-exports overwrite older records.
-    private const val DISTANCE_RECORD_VERSION = 9L
+    private const val DISTANCE_RECORD_VERSION = 11L
     private const val EXERCISE_RECORD_VERSION = 4L
 
     fun isEligible(workout: Workout): Boolean =
@@ -227,36 +227,45 @@ internal object HealthConnectExport {
                 points += DistancePoint(timestampEpochMs, offsetS, distance)
             }
         }
-        return stretches.flatMap(::windows)
+        return stretches.flatMapIndexed { index, points ->
+            // Use the resumed counter as the baseline after pauses to exclude paused distance.
+            val initialDistance = if (index == 0) 0.0 else points.first().meters
+            accumulateDistanceSamples(points, initialDistance)
+        }
     }
 
-    // Interpolate irregular rower updates at fixed boundaries to make each record represent one minute.
-    private fun windows(points: List<DistancePoint>): List<DistanceInterval> {
+    private fun accumulateDistanceSamples(
+        points: List<DistancePoint>,
+        initialDistance: Double,
+    ): List<DistanceInterval> {
         val first = points.firstOrNull() ?: return emptyList()
-        val lastTimestamp = points.last().timestamp
         val intervals = mutableListOf<DistanceInterval>()
-        var start = first.timestamp
-        while (start < lastTimestamp) {
-            val end = minOf(start + DISTANCE_WINDOW_MILLIS, lastTimestamp)
-            val startPoint = DistancePoint(start, points.offsetAt(start), points.metersAt(start))
-            val endPoint = DistancePoint(end, points.offsetAt(end), points.metersAt(end))
-            val meters = endPoint.meters - startPoint.meters
-            if (meters > 0) intervals += DistanceInterval(startPoint, endPoint, meters)
-            start = end
+        var currentDistance = initialDistance
+        var currentSampleCount = 0
+        var currentIntervalDistance = 0.0
+        var intervalStart = first
+        for (point in points) {
+            currentSampleCount++
+            val deltaMeters = point.meters - currentDistance
+            currentDistance = point.meters
+            currentIntervalDistance += deltaMeters
+            if (currentIntervalDistance > DISTANCE_RECORD_THRESHOLD_METERS && currentSampleCount > 2) {
+                if (point.timestamp > intervalStart.timestamp) {
+                    intervals += DistanceInterval(intervalStart, point, currentIntervalDistance)
+                }
+                currentSampleCount = 0
+                currentIntervalDistance = 0.0
+                intervalStart = point
+            }
+        }
+        val last = points.last()
+        if (currentIntervalDistance > 0 &&
+            currentSampleCount > 0 &&
+            last.timestamp > intervalStart.timestamp
+        ) {
+            intervals += DistanceInterval(intervalStart, last, currentIntervalDistance)
         }
         return intervals
-    }
-
-    private fun List<DistancePoint>.offsetAt(timestamp: Long): Int =
-        lastOrNull { it.timestamp <= timestamp }?.offsetSeconds ?: first().offsetSeconds
-
-    private fun List<DistancePoint>.metersAt(timestamp: Long): Double {
-        val after = indexOfFirst { it.timestamp >= timestamp }
-        if (after <= 0) return first().meters
-        val before = this[after - 1]
-        val next = this[after]
-        return before.meters + (next.meters - before.meters) *
-            (timestamp - before.timestamp) / (next.timestamp - before.timestamp)
     }
 
     private fun activeMetricSamples(

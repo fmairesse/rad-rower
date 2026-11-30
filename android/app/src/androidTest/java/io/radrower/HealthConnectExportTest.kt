@@ -94,33 +94,30 @@ class HealthConnectExportTest {
     }
 
     @Test
-    fun exportsInterpolatedOneSecondDistanceWindowsDuringActiveStretches() {
-        val workout = workout(distanceM = 50.0)
+    fun exportsSampleAccumulatedDistanceAndFlushesAtPauses() {
+        val workout = workout(distanceM = 130.0)
         val samples = listOf(
             sample(0, workout.startedAtEpochMs, sessionState = 2, distanceM = 0),
-            sample(1, workout.startedAtEpochMs + 2_500, distanceM = 25),
+            sample(1, workout.startedAtEpochMs + 2_500, distanceM = 70),
             sample(2, workout.startedAtEpochMs + 3_000, sessionState = 3, distanceM = 0),
             sample(3, workout.startedAtEpochMs + 4_000, distanceM = 0),
             sample(4, workout.startedAtEpochMs + 5_000, sessionState = 2, distanceM = 0),
-            sample(5, workout.startedAtEpochMs + 7_000, distanceM = 30),
+            sample(5, workout.startedAtEpochMs + 7_000, distanceM = 60),
         )
 
         val distances = HealthConnectExport.records(workout, samples).filterIsInstance<DistanceRecord>()
 
         assertEquals(
             listOf(
-                workout.startedAtEpochMs to workout.startedAtEpochMs + 1_000,
-                workout.startedAtEpochMs + 1_000 to workout.startedAtEpochMs + 2_000,
-                workout.startedAtEpochMs + 2_000 to workout.startedAtEpochMs + 2_500,
-                workout.startedAtEpochMs + 5_000 to workout.startedAtEpochMs + 6_000,
-                workout.startedAtEpochMs + 6_000 to workout.startedAtEpochMs + 7_000,
+                workout.startedAtEpochMs to workout.startedAtEpochMs + 2_500,
+                workout.startedAtEpochMs + 5_000 to workout.startedAtEpochMs + 7_000,
             ),
             distances.map { it.startTime.toEpochMilli() to it.endTime.toEpochMilli() },
         )
-        assertEquals(listOf(10.0, 10.0, 5.0, 15.0, 15.0), distances.map { it.distance.inMeters })
-        assertEquals(55.0, distances.sumOf { it.distance.inMeters }, 1e-9)
+        assertEquals(listOf(70.0, 60.0), distances.map { it.distance.inMeters })
+        assertEquals(130.0, distances.sumOf { it.distance.inMeters }, 1e-9)
         assertEquals("radrower:workout-id:distance", distances.first().metadata.clientRecordId)
-        assertEquals(7L, distances.first().metadata.clientRecordVersion)
+        assertEquals(11L, distances.first().metadata.clientRecordVersion)
         assertEquals(3_600, distances.first().startZoneOffset!!.totalSeconds)
         assertEquals(3_600, distances.last().endZoneOffset!!.totalSeconds)
         assertTrue("android.permission.health.WRITE_DISTANCE" in HealthConnectExport.permissionsFor(workout, samples))

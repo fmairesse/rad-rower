@@ -132,32 +132,46 @@ class HealthConnectExportTest {
     }
 
     @Test
-    fun interpolatesDistanceIntoOneMinuteRecordsAndAClippedFinalRecord() {
+    fun emitsObservedDistanceAfterTheThresholdAndSampleGate() {
         val samples = listOf(
             sample(0, 0, distanceM = 0.0),
-            sample(1, 65_000, distanceM = 65.0),
-            sample(2, 130_000, distanceM = 130.0),
-        )
-        val workout = workout().copy(
-            endedAtEpochMs = start + 130_000,
-            lastSampleAtEpochMs = start + 130_000,
+            sample(1, 1_000, distanceM = 60.0),
+            sample(2, 2_000, distanceM = 63.0),
         )
 
-        val distances = HealthConnectExport.records(workout, samples).filterIsInstance<DistanceRecord>()
+        val distances = HealthConnectExport.records(workout(), samples).filterIsInstance<DistanceRecord>()
+
+        assertEquals(listOf(start to start + 2_000), distances.map {
+            it.startTime.toEpochMilli() to it.endTime.toEpochMilli()
+        })
+        assertEquals(listOf(63.0), distances.map { it.distance.inMeters })
+        assertEquals("radrower:workout:distance", distances.first().metadata.clientRecordId)
+        assertTrue(distances.all { it.metadata.clientRecordVersion == 11L })
+    }
+
+    @Test
+    fun usesStrictlyGreaterThanFiftyMetersAndResetsTheSampleWindowAfterEmission() {
+        val samples = listOf(
+            sample(0, 0, distanceM = 0.0),
+            sample(1, 1_000, distanceM = 25.0),
+            sample(2, 2_000, distanceM = 50.0),
+            sample(3, 3_000, distanceM = 51.0),
+            sample(4, 4_000, distanceM = 71.0),
+            sample(5, 5_000, distanceM = 91.0),
+            sample(6, 6_000, distanceM = 111.0),
+        )
+
+        val distances = HealthConnectExport.records(workout(), samples).filterIsInstance<DistanceRecord>()
 
         assertEquals(
             listOf(
-                start to start + 60_000,
-                start + 60_000 to start + 120_000,
-                start + 120_000 to start + 130_000,
+                start to start + 3_000,
+                start + 3_000 to start + 6_000,
             ),
             distances.map { it.startTime.toEpochMilli() to it.endTime.toEpochMilli() },
         )
-        assertEquals(listOf(60.0, 60.0, 10.0), distances.map { it.distance.inMeters })
-        assertEquals(130.0, distances.sumOf { it.distance.inMeters }, 1e-9)
-        assertEquals("radrower:workout:distance", distances.first().metadata.clientRecordId)
-        assertEquals("radrower:workout:distance:2", distances.last().metadata.clientRecordId)
-        assertTrue(distances.all { it.metadata.clientRecordVersion == 9L })
+        assertEquals(listOf(51.0, 60.0), distances.map { it.distance.inMeters })
+        assertEquals("radrower:workout:distance:1", distances.last().metadata.clientRecordId)
     }
 
     @Test
@@ -184,7 +198,7 @@ class HealthConnectExportTest {
     }
 
     @Test
-    fun interpolatesDistanceAcrossConnectionGaps() {
+    fun exportsWholeObservedDistanceAcrossConnectionGaps() {
         val samples = listOf(
             sample(0, 0, distanceM = 0.0),
             sample(1, 1_000, distanceM = 10.0),

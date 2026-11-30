@@ -109,8 +109,8 @@ remain distinct. Linux experimentation tools continue to report raw values.
 The persistence and UI tests pass with simulated data on an Android 16
 emulator; the recording has not yet been tested on the real rower. Completed,
 non-partial workouts are exported to Health Connect as an
-indoor rowing session with active calories, one-minute distance records
-interpolated from active counter readings, and timestamped power measurements
+indoor rowing session with active calories, distance records based on
+accumulated active counter readings, and timestamped power measurements
 and speed measurements from active samples. Exercise laps are not exported.
 At launch, the app requests Bluetooth permissions and, when Health Connect is
 available, all six Health Connect write permissions. Missing permissions can
@@ -142,13 +142,17 @@ emulator, and the local export conversion tests pass. See
 `WorkoutPersistenceTest.kt` and `HealthConnectExportTest.kt`.
 
 The current production Health Connect export writes active-calorie records,
-one-minute distance records interpolated between cumulative counter
-readings in active stretches, and active power and speed samples. It does not
-write exercise laps. Speed samples are converted from km/h to m/s and filtered
-to the active workout time range. Counter decreases and pause readings are
-ignored; the final distance interval in an active stretch may be shorter than
-one minute, and zero-distance intervals are omitted. Focused local conversion
-tests cover interpolation, pauses, resets, calorie records and speed sample
+distance records based on cumulative counter deltas within active stretches,
+and active power and speed samples. A distance record is emitted when its
+accumulated distance is strictly greater than 50 m after more than two samples;
+it contains the full observed distance and sample timestamps, so it may exceed
+50 m. The remaining positive distance is exported at the end of each active
+stretch when it spans at least two samples. Counter decreases and pause
+readings are ignored. This accumulation limits the number of distance records
+and uses observed sample times rather than extrapolated boundaries. Speed
+samples are converted from km/h to m/s and filtered to the active workout time
+range. Focused local conversion tests cover
+distance accumulation, pauses, counter resets and speed sample
 conversion/filtering. The current Health Connect layout still needs device and
 downstream-app validation.
 
