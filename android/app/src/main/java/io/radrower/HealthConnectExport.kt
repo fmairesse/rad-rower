@@ -20,7 +20,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 internal object HealthConnectExport {
-    private const val DISTANCE_WINDOW_MILLIS = 1_000L
+    private const val DISTANCE_WINDOW_MILLIS = 60_000L
 
     val allWritePermissions: Set<String> = setOf(
         HealthPermission.getWritePermission(ExerciseSessionRecord::class),
@@ -34,7 +34,7 @@ internal object HealthConnectExport {
     private const val MAX_RECORDS_PER_INSERT = 1_000
 
     // Bumped when the distance record layout changes so that re-exports overwrite older records.
-    private const val DISTANCE_RECORD_VERSION = 8L
+    private const val DISTANCE_RECORD_VERSION = 9L
     private const val EXERCISE_RECORD_VERSION = 4L
 
     fun isEligible(workout: Workout): Boolean =
@@ -211,7 +211,7 @@ internal object HealthConnectExport {
         return stretches.flatMap(::windows)
     }
 
-    // Interpolate irregular rower updates at fixed boundaries to make each record represent one second.
+    // Interpolate irregular rower updates at fixed boundaries to make each record represent one minute.
     private fun windows(points: List<DistancePoint>): List<DistanceInterval> {
         val first = points.firstOrNull() ?: return emptyList()
         val lastTimestamp = points.last().timestamp

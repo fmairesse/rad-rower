@@ -67,7 +67,7 @@ remain distinct. Linux experimentation tools continue to report raw values.
 The persistence and UI tests pass with simulated data on an Android 16
 emulator; the recording has not yet been tested on the real rower. Completed,
 non-partial workouts are exported to Health Connect as an
-indoor rowing session with active calories, one-second distance records
+indoor rowing session with active calories, one-minute distance records
 interpolated from active counter readings, and timestamped power measurements
 while active. Exercise laps and speed records are not exported.
 At launch, the app requests Bluetooth permissions and, when Health Connect is
@@ -100,11 +100,11 @@ emulator, and the local export conversion tests pass. See
 `WorkoutPersistenceTest.kt` and `HealthConnectExportTest.kt`.
 
 The current production Health Connect export writes active-calorie records,
-one-second distance records interpolated between cumulative counter
+one-minute distance records interpolated between cumulative counter
 readings in active stretches, and active power samples. It no longer writes
 exercise laps or speed records. Counter decreases and pause readings are
 ignored; the final distance interval in an active stretch may be shorter than
-one second, and zero-distance intervals are omitted. Focused local conversion
+one minute, and zero-distance intervals are omitted. Focused local conversion
 tests cover interpolation, pauses, resets, calorie records and the absence of
 speed records. The current Health Connect layout still needs device and
 downstream-app validation.

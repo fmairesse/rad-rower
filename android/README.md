@@ -110,17 +110,17 @@ not revoke Health Connect permissions or change the launch permission flow.
 **Workout history** shows whether each eligible workout is exported or pending;
 other workouts are not eligible. Radrower writes an
 indoor rowing exercise session, active calories when available,
-one-second distance records derived from the rower's cumulative counter, and a
+one-minute distance records derived from the rower's cumulative counter, and a
 timestamped power and heart-rate records when measured samples are available.
 The session includes the stored rowing and pause segments; zero-duration segments are
 omitted because Health Connect requires a positive duration.
-Distance is linearly interpolated between saved counter readings at one-second
+Distance is linearly interpolated between saved counter readings at one-minute
 boundaries during active stretches. Counter decreases and pause readings are
 ignored. Distance is also interpolated across a connection gap when valid
 active readings bracket it; its distribution during the gap is an assumption
-and can be wrong. The final interval in a stretch can be shorter than one second.
+and can be wrong. The final interval in a stretch can be shorter than one minute.
 Only positive distance intervals are written, so sparse readings or counter
-plateaus can leave some seconds without a record. The exported distance series
+plateaus can leave some minutes without a record. The exported distance series
 may differ from the stored summary total. Speed records and exercise laps are
 not exported. Only active-session power and heart-rate samples are exported;
 pause, missing and invalid samples are omitted. Other raw telemetry is not

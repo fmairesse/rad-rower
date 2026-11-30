@@ -102,30 +102,32 @@ class HealthConnectExportTest {
     }
 
     @Test
-    fun interpolatesDistanceIntoOneSecondRecordsAndAClippedFinalRecord() {
+    fun interpolatesDistanceIntoOneMinuteRecordsAndAClippedFinalRecord() {
         val samples = listOf(
             sample(0, 0, distanceM = 0.0),
-            sample(1, 3_500, distanceM = 35.0),
-            sample(2, 4_500, distanceM = 55.0),
+            sample(1, 65_000, distanceM = 65.0),
+            sample(2, 130_000, distanceM = 130.0),
+        )
+        val workout = workout().copy(
+            endedAtEpochMs = start + 130_000,
+            lastSampleAtEpochMs = start + 130_000,
         )
 
-        val distances = HealthConnectExport.records(workout(), samples).filterIsInstance<DistanceRecord>()
+        val distances = HealthConnectExport.records(workout, samples).filterIsInstance<DistanceRecord>()
 
         assertEquals(
             listOf(
-                start to start + 1_000,
-                start + 1_000 to start + 2_000,
-                start + 2_000 to start + 3_000,
-                start + 3_000 to start + 4_000,
-                start + 4_000 to start + 4_500,
+                start to start + 60_000,
+                start + 60_000 to start + 120_000,
+                start + 120_000 to start + 130_000,
             ),
             distances.map { it.startTime.toEpochMilli() to it.endTime.toEpochMilli() },
         )
-        assertEquals(listOf(10.0, 10.0, 10.0, 15.0, 10.0), distances.map { it.distance.inMeters })
-        assertEquals(55.0, distances.sumOf { it.distance.inMeters }, 1e-9)
+        assertEquals(listOf(60.0, 60.0, 10.0), distances.map { it.distance.inMeters })
+        assertEquals(130.0, distances.sumOf { it.distance.inMeters }, 1e-9)
         assertEquals("radrower:workout:distance", distances.first().metadata.clientRecordId)
-        assertEquals("radrower:workout:distance:4", distances.last().metadata.clientRecordId)
-        assertTrue(distances.all { it.metadata.clientRecordVersion == 8L })
+        assertEquals("radrower:workout:distance:2", distances.last().metadata.clientRecordId)
+        assertTrue(distances.all { it.metadata.clientRecordVersion == 9L })
     }
 
     @Test
@@ -141,13 +143,11 @@ class HealthConnectExportTest {
 
         val distances = HealthConnectExport.records(workout(), samples).filterIsInstance<DistanceRecord>()
 
-        assertEquals(listOf(10.0, 10.0, 15.0, 15.0), distances.map { it.distance.inMeters })
+        assertEquals(listOf(20.0, 30.0), distances.map { it.distance.inMeters })
         assertEquals(
             listOf(
-                start to start + 1_000,
-                start + 1_000 to start + 2_000,
-                start + 5_000 to start + 6_000,
-                start + 6_000 to start + 7_000,
+                start to start + 2_000,
+                start + 4_000 to start + 7_000,
             ),
             distances.map { it.startTime.toEpochMilli() to it.endTime.toEpochMilli() },
         )
@@ -163,10 +163,10 @@ class HealthConnectExportTest {
         )
         val distances = HealthConnectExport.records(workout(), samples).filterIsInstance<DistanceRecord>()
         assertEquals(
-            (0L until 6L).map { start + it * 1_000 to start + (it + 1) * 1_000 },
+            listOf(start to start + 6_000),
             distances.map { it.startTime.toEpochMilli() to it.endTime.toEpochMilli() },
         )
-        assertEquals(List(6) { 10.0 }, distances.map { it.distance.inMeters })
+        assertEquals(listOf(60.0), distances.map { it.distance.inMeters })
     }
 
     @Test
