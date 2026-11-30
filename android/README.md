@@ -134,6 +134,49 @@ its SQLite journal consistently, then validates the resulting file. Do not run
 it during an active workout. The backup file contains personal workout data;
 store it somewhere private.
 
+### Reconstruct workout summaries from Intervals.icu
+
+```sh
+android/tools/import-intervals-csv.py export.csv /private/path/reconstructed.db
+# Optionally deploy to a connected phone with an empty, compatible database:
+android/tools/import-intervals-csv.py export.csv /private/path/another.db --deploy
+# Add --serial DEVICE when more than one device is connected.
+python3 -m unittest discover -s android/tools -p 'test_import_intervals_csv.py'
+```
+
+Run these commands from the repository root. Generation uses Python 3.10+ and
+the system's `Europe/Paris` time-zone data, with no external Python packages or
+phone required. Keep CSV exports, reconstructed databases and backups outside
+Git. Existing output paths are never overwritten.
+
+The CSV must contain `id`, `Date`, `Distance`, `Moving Time`, `Avg HR`,
+`Avg Power`, `Avg Speed`, `Calories`, and `Pace`. UTF-8 BOM, reordered headers
+and additional columns are accepted. Missing/duplicate headers, malformed rows,
+duplicate activity IDs and invalid values are rejected rather than skipped.
+Dates must be local ISO timestamps in Europe/Paris; ambiguous/nonexistent
+daylight-saving times are rejected. Distance is in metres, moving time in
+seconds, calories in kcal, power in watts and average heart rate in integer bpm.
+Only average power and heart rate may be empty among the expected numeric fields.
+
+All imported workouts are marked completed, non-partial and already exported.
+End times are reconstructed as start plus moving time, not measured elapsed
+wall-clock times including pauses. Required last-sample timestamps use these
+same reconstructed ends as placeholders. Speed and pace are calculated from
+distance and moving time; exported `Avg Speed` and `Pace` are validated but not
+used. Source activity IDs generate stable UUIDs. Missing telemetry remains
+absent: there are no samples, segments or invented cadence/stroke values.
+
+Deployment additionally requires `adb`, Bash and a debuggable Radrower build
+with the matching Room schema. It asks for confirmation that no workout is
+active, then uses `backup-db.sh` to save a unique `*.before-deploy-*.db` file
+beside the generated database. It refuses to replace a nonempty or incompatible
+phone database. After staging and verifying the bytes in private app storage,
+it replaces only the workout database and removes its obsolete WAL/SHM files.
+It verifies the installed bytes and leaves the application stopped. Reopen it
+manually with the rower off. On failure, keep the backup path printed by the
+script for recovery; do not clear application storage. Health Connect data is
+not modified, and these imported workouts are not queued for export.
+
 The **Export to Health Connect** switch in **Workout history** controls
 automatic export. It is enabled by default, including after an update, and
 its value is saved. When enabled, completed, non-partial workouts with a valid

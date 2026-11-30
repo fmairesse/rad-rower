@@ -10,6 +10,22 @@ Python et Bleak (`bleak/`), avant de l’utiliser dans `android/`.
 
 ## Étape actuelle
 
+`android/tools/import-intervals-csv.py` now reconstructs workout summaries from
+validated Intervals.icu CSV files using the current Room schema. Paris local
+dates are converted to UTC; ends are estimated from moving time. Imported
+workouts are completed, non-partial and marked exported, with no fabricated
+samples or segments. Generation is local by default; optional deployment backs
+up the phone database and refuses nonempty or incompatible databases.
+The reconstruction was opened successfully on an isolated Android 16 emulator,
+then deployed to the connected phone after installing the current debug build
+with user approval (the package was absent). The app displayed the reconstructed
+history count and aggregate distance/time without a storage error. SQLite
+integrity, source mappings and byte-for-byte deployment were verified; the
+15 focused importer tests passed. The empty pre-deployment database was retained
+outside the repository. No workout
+was started and existing Health Connect data was not modified. Keep future
+recordings backed up; the original samples and pause timing remain unavailable.
+
 On 2026-11-30, the user chose to reset the pre-release Room schema to version 1
 with the current entities. Historical migrations, their tests and old schema
 exports were removed. Earlier databases (including the old version 1) and
