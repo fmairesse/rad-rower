@@ -331,7 +331,7 @@ Elle affiche aussi l’octet 18 sous « Average heart rate », avec un avertisse
 provisoire indiquant que son interprétation reste à confirmer, malgré la
 validation ultérieure par l’utilisateur ; cette valeur n’est pas non plus
 enregistrée ni exportée, et la signification de 0 est inconnue.
-L’application Android décode aussi l’octet 17, l’affiche, l’enregistre dans `samples.heartBeatBpm` (0 ignoré) et l’exporte en `HeartRateRecord` Health Connect (échantillons en cours de rame, 1–300 bpm).
+L’application Android décode aussi l’octet 17, l’affiche, l’enregistre dans `samples.heartBeatBpm` (0 ignoré) et l’exporte en `HeartRateRecord` Health Connect (échantillons en cours de rame, 1–300 bpm). Elle décode l’octet 18 sous `averageHeartRateBpm` et conserve la dernière valeur positive dans le résumé `workouts`; 0 ne remplace pas une valeur précédente.
 
 `ff 11`, octets 15-16 (u16 LE) : allure moyenne en s/500 m, désormais **fortement
 confirmée par la télémétrie**. Dans `bugreport/bleak-202611242249.log`, plusieurs

@@ -57,7 +57,10 @@ are saved in workout columns as well; rower average pace remains distinct from
 pace calculated using cumulative distance and elapsed time. The old flexible
 sample JSON is no longer stored. Room migration 5 to 6 adds all three summary
 columns, migrates legacy summary metrics, and removes the sample JSON while
-preserving typed sample fields. The Bluetooth layer always
+preserving typed sample fields. Android also decodes average heart rate from
+telemetry offset 18 and stores its latest positive value as
+`workouts.averageHeartRateBpm`; zero does not overwrite a measured value. Room
+migration 6 to 7 adds the nullable column. The Bluetooth layer always
 provides a numeric resistance level (default 1, then the last valid level) and
 normalizes rower state 10 to `IDLE`. The same unit-bearing metric names and
 Bluetooth normalization are now used by the web application.

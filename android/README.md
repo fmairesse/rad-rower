@@ -71,8 +71,10 @@ states are saved as timestamped samples; the summary keeps the highest
 cumulative counters when the rower resets them at the end. Open **Workout
 history** from the home screen or workout screen to see saved workouts, newest
 first, with their start date and time, duration, distance and calories.
-The rower's reported average power and average pace, and the calorie-rate
-estimate, are stored in the workout summary rather than in per-sample JSON.
+The rower's reported average power, average pace, calorie-rate estimate and
+average heart rate are stored in the workout summary rather than in per-sample
+JSON. An unavailable zero average heart rate does not replace a previous
+positive reading.
 Rower-reported average pace is separate from pace calculated using distance
 and elapsed time.
 Duration is the elapsed time reported by the rower; unavailable values are
@@ -221,8 +223,9 @@ The dashboard and history observe three activity-scoped ViewModels:
 `RowerViewModel` forwards actions to the service, `WorkoutHistoryViewModel` observes saved
 workouts and storage errors, and `ExportViewModel` coordinates export settings.
 The activity handles permissions and the screen-on flag; it does not own the
-connection. Database version 5 removes the version 4 sample gap marker while
-preserving recorded samples via migration.
+connection. Database migration 4-to-5 removes the version 4 sample gap marker
+while preserving recorded samples; migration 6-to-7 adds the average heart
+rate summary column.
 Background service behavior and actual reconnection still require validation
 on a device with the rower.
 

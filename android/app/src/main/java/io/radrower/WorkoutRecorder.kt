@@ -233,6 +233,8 @@ internal class WorkoutRecorder(
                 rowerAveragePaceSPer500M =
                     metric("averagePace") ?: workout.rowerAveragePaceSPer500M,
                 caloriesPerHour = metric("caloriesPerHour") ?: workout.caloriesPerHour,
+                averageHeartRateBpm =
+                    metric("averageHeartRateBpm")?.toInt()?.takeIf { it > 0 } ?: workout.averageHeartRateBpm,
                 averageSpeedKmh = if (hasAverage) round2(distanceM / elapsedS * 3.6) else null,
                 averagePaceSPer500M = if (hasAverage) round2(elapsedS * 500 / distanceM) else null,
             )

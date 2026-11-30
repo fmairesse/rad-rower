@@ -125,6 +125,9 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
   `averagePowerW`, `rowerAveragePaceSPer500M`, and `caloriesPerHour` to
   workouts, migrates the latest non-null legacy summary metrics, and removes
   `unvalidatedMetricsJson` from samples while retaining their typed fields.
+- Schema update (2026-11-30): migration 6-to-7 adds nullable
+  `averageHeartRateBpm` to workouts. Android decodes telemetry offset 18 and
+  keeps the latest positive reported value; zero is treated as unavailable.
 
 ## D008 - Export completed Android workouts to Health Connect
 

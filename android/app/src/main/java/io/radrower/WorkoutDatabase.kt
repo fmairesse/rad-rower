@@ -42,6 +42,7 @@ internal data class Workout(
     val averagePowerW: Double? = null,
     val rowerAveragePaceSPer500M: Double? = null,
     val caloriesPerHour: Double? = null,
+    val averageHeartRateBpm: Int? = null,
     val averageSpeedKmh: Double? = null,
     val averagePaceSPer500M: Double? = null,
     @ColumnInfo(defaultValue = "1") val exported: Boolean = false,
@@ -166,7 +167,7 @@ internal abstract class WorkoutDao {
     }
 }
 
-@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 6, exportSchema = true)
+@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 7, exportSchema = true)
 internal abstract class WorkoutDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
 
@@ -292,11 +293,17 @@ internal abstract class WorkoutDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE workouts ADD COLUMN averageHeartRateBpm INTEGER")
+            }
+        }
+
         fun create(context: Context): WorkoutDatabase =
             Room.databaseBuilder(context.applicationContext, WorkoutDatabase::class.java, "workouts.db")
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                    MIGRATION_5_6,
+                    MIGRATION_5_6, MIGRATION_6_7,
                 )
                 .build()
     }

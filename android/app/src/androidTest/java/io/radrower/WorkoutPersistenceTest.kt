@@ -63,8 +63,12 @@ class WorkoutPersistenceTest {
             "paused" to 5,
             "caloriesPerHour" to 800,
             "averagePace" to 145,
+            "averageHeartRateBpm" to 121,
         )
-        recorder.recordMetrics("sessionState" to 3, "distanceM" to 100, "caloriesKcal" to 10)
+        recorder.recordMetrics(
+            "sessionState" to 3, "distanceM" to 100, "caloriesKcal" to 10,
+            "averageHeartRateBpm" to 0,
+        )
         recorder.recordMetrics("powerW" to null)
         recorder.recordMetrics("sessionState" to 2, "elapsedS" to 60)
         recorder.recordMetrics("sessionState" to 4, "distanceM" to 0, "caloriesKcal" to 0)
@@ -78,6 +82,7 @@ class WorkoutPersistenceTest {
         assertEquals(110.0, workout.averagePowerW!!, 0.0)
         assertEquals(145.0, workout.rowerAveragePaceSPer500M!!, 0.0)
         assertEquals(800.0, workout.caloriesPerHour!!, 0.0)
+        assertEquals(121, workout.averageHeartRateBpm)
         val samples = dao.samples(workout.id)
         assertEquals(6, samples.size)
         assertEquals(samples.size, workout.sampleCount)
@@ -137,7 +142,7 @@ class WorkoutPersistenceTest {
             .addMigrations(
                 WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3,
                 WorkoutDatabase.MIGRATION_3_4, WorkoutDatabase.MIGRATION_4_5,
-                WorkoutDatabase.MIGRATION_5_6,
+                WorkoutDatabase.MIGRATION_5_6, WorkoutDatabase.MIGRATION_6_7,
             ).build()
         assertTrue(database.workouts().workout("old")!!.exported)
         assertTrue(database.workouts().pendingExports().isEmpty())
@@ -165,6 +170,7 @@ class WorkoutPersistenceTest {
         database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
             .addMigrations(
                 WorkoutDatabase.MIGRATION_4_5, WorkoutDatabase.MIGRATION_5_6,
+                WorkoutDatabase.MIGRATION_6_7,
             ).build()
         val dao = database.workouts()
         assertEquals(
@@ -198,7 +204,7 @@ class WorkoutPersistenceTest {
         raw.close()
 
         database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
-            .addMigrations(WorkoutDatabase.MIGRATION_5_6).build()
+            .addMigrations(WorkoutDatabase.MIGRATION_5_6, WorkoutDatabase.MIGRATION_6_7).build()
         val dao = database.workouts()
         val workout = requireNotNull(dao.workout("old"))
         assertEquals(110.0, workout.averagePowerW!!, 0.0)
@@ -214,6 +220,26 @@ class WorkoutPersistenceTest {
         database.openHelper.readableDatabase.query("PRAGMA table_info(samples)").use { cursor ->
             val nameIndex = cursor.getColumnIndexOrThrow("name")
             while (cursor.moveToNext()) assertNotEquals("unvalidatedMetricsJson", cursor.getString(nameIndex))
+        }
+    }
+
+    @Test fun migrationAddsAverageHeartRateColumnWithoutChangingExistingWorkouts() = runBlocking {
+        val raw = createOldDatabase(6)
+        raw.execSQL(
+            """INSERT INTO workouts (id, startedAtEpochMs, startedOffsetS, lastSampleAtEpochMs,
+                lastSampleOffsetS, status, partial, sampleCount, activeMs, cadenceTotalSpm, cadenceSampleCount)
+                VALUES ('old', 100, 0, 200, 0, 'completed', 0, 1, 0, 0, 0)""",
+        )
+        raw.close()
+
+        database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
+            .addMigrations(WorkoutDatabase.MIGRATION_6_7).build()
+        val workout = requireNotNull(database.workouts().workout("old"))
+        assertNull(workout.averageHeartRateBpm)
+        database.openHelper.readableDatabase.query("PRAGMA table_info(workouts)").use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            assertTrue(generateSequence { if (cursor.moveToNext()) cursor.getString(nameIndex) else null }
+                .any { it == "averageHeartRateBpm" })
         }
     }
 
