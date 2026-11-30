@@ -2,7 +2,6 @@ package io.radrower
 
 import androidx.room.Room
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
@@ -14,7 +13,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -104,143 +102,6 @@ class WorkoutPersistenceTest {
         assertEquals(workout, database.workouts().workouts().single())
         assertEquals(samples, database.workouts().samples(workout.id))
         assertEquals(segments, database.workouts().segments(workout.id))
-    }
-
-    private fun createOldDatabase(version: Int): SQLiteDatabase {
-        database.close()
-        context.deleteDatabase(name)
-        val schema = JSONObject(
-            InstrumentationRegistry.getInstrumentation().context.assets
-                .open("io.radrower.WorkoutDatabase/$version.json").bufferedReader().use { it.readText() },
-        ).getJSONObject("database")
-        val raw = SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name), null)
-        val entities = schema.getJSONArray("entities")
-        for (i in 0 until entities.length()) {
-            val entity = entities.getJSONObject(i)
-            val table = entity.getString("tableName")
-            raw.execSQL(entity.getString("createSql").replace($$"${TABLE_NAME}", table))
-            val indices = entity.optJSONArray("indices")
-            for (j in 0 until (indices?.length() ?: 0)) {
-                raw.execSQL(indices!!.getJSONObject(j).getString("createSql").replace($$"${TABLE_NAME}", table))
-            }
-        }
-        val setup = schema.getJSONArray("setupQueries")
-        for (i in 0 until setup.length()) raw.execSQL(setup.getString(i))
-        raw.version = version
-        return raw
-    }
-
-    @Test fun migratesExistingWorkoutsAsExported() = runBlocking {
-        val raw = createOldDatabase(1)
-        raw.execSQL(
-            """INSERT INTO workouts (id, startedAtEpochMs, startedOffsetS, lastSampleAtEpochMs,
-                lastSampleOffsetS, status, partial, sampleCount, activeMs, cadenceTotalSpm, cadenceSampleCount)
-                VALUES ('old', 100, 0, 200, 0, 'completed', 0, 0, 0, 0, 0)""",
-        )
-        raw.close()
-        database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
-            .addMigrations(
-                WorkoutDatabase.MIGRATION_1_2, WorkoutDatabase.MIGRATION_2_3,
-                WorkoutDatabase.MIGRATION_3_4, WorkoutDatabase.MIGRATION_4_5,
-                WorkoutDatabase.MIGRATION_5_6, WorkoutDatabase.MIGRATION_6_7,
-            ).build()
-        assertTrue(database.workouts().workout("old")!!.exported)
-        assertTrue(database.workouts().pendingExports().isEmpty())
-    }
-
-    @Test fun migrationRemovesGapMarkerWithoutLosingSamples() = runBlocking {
-        val raw = createOldDatabase(4)
-        raw.execSQL(
-            """INSERT INTO workouts (id, startedAtEpochMs, startedOffsetS, lastSampleAtEpochMs,
-                lastSampleOffsetS, status, partial, sampleCount, activeMs, cadenceTotalSpm, cadenceSampleCount)
-                VALUES ('old', 100, 0, 200, 0, 'completed', 0, 2, 0, 0, 0)""",
-        )
-        raw.execSQL(
-            """INSERT INTO samples (workoutId, sequence, timestampEpochMs, offsetS, sessionState,
-                powerW, distanceM, resistanceLevel, elapsedS, caloriesKcal, strokesCount, cadenceSpm,
-                paceSPer500M, speedKmh, unvalidatedMetricsJson, heartBeatBpm, gapBefore)
-                VALUES ('old', 0, 100, 3600, 2, 100, 20, 3, 10, 4, 5, 6, 7, 8, '{"paused":1}', 120, 1)""",
-        )
-        raw.execSQL(
-            """INSERT INTO samples (workoutId, sequence, timestampEpochMs, offsetS, sessionState,
-                resistanceLevel, gapBefore) VALUES ('old', 1, 200, 0, 3, 1, 0)""",
-        )
-        raw.close()
-
-        database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
-            .addMigrations(
-                WorkoutDatabase.MIGRATION_4_5, WorkoutDatabase.MIGRATION_5_6,
-                WorkoutDatabase.MIGRATION_6_7,
-            ).build()
-        val dao = database.workouts()
-        assertEquals(
-            listOf(
-                WorkoutSample("old", 0, 100, 3600, 2, 100.0, 20.0, 3, 10.0, 4.0, 5.0, 6.0, 7.0, 8.0, 120),
-                WorkoutSample("old", 1, 200, 0, 3, resistanceLevel = 1),
-            ),
-            dao.samples("old"),
-        )
-        database.openHelper.readableDatabase.query("PRAGMA table_info(samples)").use { cursor ->
-            val nameIndex = cursor.getColumnIndexOrThrow("name")
-            while (cursor.moveToNext()) assertNotEquals("gapBefore", cursor.getString(nameIndex))
-        }
-        dao.deleteWorkout("old")
-        assertTrue(dao.samples("old").isEmpty())
-    }
-
-    @Test fun migrationMovesSummaryMetricsAndDropsSampleJsonWithoutLosingData() = runBlocking {
-        val raw = createOldDatabase(5)
-        raw.execSQL(
-            """INSERT INTO workouts (id, startedAtEpochMs, startedOffsetS, lastSampleAtEpochMs,
-                lastSampleOffsetS, status, partial, sampleCount, activeMs, cadenceTotalSpm, cadenceSampleCount)
-                VALUES ('old', 100, 0, 200, 0, 'completed', 0, 1, 0, 0, 0)""",
-        )
-        raw.execSQL(
-            """INSERT INTO samples (workoutId, sequence, timestampEpochMs, offsetS, sessionState,
-                powerW, distanceM, resistanceLevel, unvalidatedMetricsJson)
-                VALUES ('old', 0, 200, 0, 4, 123, 80, 1,
-                    '{"averageWatts":110,"averagePace":145,"caloriesPerHour":800,"paused":5}')""",
-        )
-        raw.close()
-
-        database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
-            .addMigrations(WorkoutDatabase.MIGRATION_5_6, WorkoutDatabase.MIGRATION_6_7).build()
-        val dao = database.workouts()
-        val workout = requireNotNull(dao.workout("old"))
-        assertEquals(110.0, workout.averagePowerW!!, 0.0)
-        assertEquals(145.0, workout.rowerAveragePaceSPer500M!!, 0.0)
-        assertEquals(800.0, workout.caloriesPerHour!!, 0.0)
-        assertEquals(123.0, dao.samples("old").single().powerW!!, 0.0)
-        assertEquals(80.0, dao.samples("old").single().distanceM!!, 0.0)
-        database.openHelper.readableDatabase.query("PRAGMA table_info(workouts)").use { cursor ->
-            val nameIndex = cursor.getColumnIndexOrThrow("name")
-            assertTrue(generateSequence { if (cursor.moveToNext()) cursor.getString(nameIndex) else null }
-                .any { it == "averagePowerW" })
-        }
-        database.openHelper.readableDatabase.query("PRAGMA table_info(samples)").use { cursor ->
-            val nameIndex = cursor.getColumnIndexOrThrow("name")
-            while (cursor.moveToNext()) assertNotEquals("unvalidatedMetricsJson", cursor.getString(nameIndex))
-        }
-    }
-
-    @Test fun migrationAddsAverageHeartRateColumnWithoutChangingExistingWorkouts() = runBlocking {
-        val raw = createOldDatabase(6)
-        raw.execSQL(
-            """INSERT INTO workouts (id, startedAtEpochMs, startedOffsetS, lastSampleAtEpochMs,
-                lastSampleOffsetS, status, partial, sampleCount, activeMs, cadenceTotalSpm, cadenceSampleCount)
-                VALUES ('old', 100, 0, 200, 0, 'completed', 0, 1, 0, 0, 0)""",
-        )
-        raw.close()
-
-        database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name)
-            .addMigrations(WorkoutDatabase.MIGRATION_6_7).build()
-        val workout = requireNotNull(database.workouts().workout("old"))
-        assertNull(workout.averageHeartRateBpm)
-        database.openHelper.readableDatabase.query("PRAGMA table_info(workouts)").use { cursor ->
-            val nameIndex = cursor.getColumnIndexOrThrow("name")
-            assertTrue(generateSequence { if (cursor.moveToNext()) cursor.getString(nameIndex) else null }
-                .any { it == "averageHeartRateBpm" })
-        }
     }
 
     @Test fun exportsOnlyPendingEligibleWorkoutsAndMarksOnlyAfterSuccess() = runBlocking {

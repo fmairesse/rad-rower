@@ -99,9 +99,12 @@ disconnection, or at the last saved sample after an unexpected shutdown.
 Transition timestamps reflect when the app received the state, not the exact
 instant the rower changed state.
 
-The version 1 database is migrated without deleting workouts. Existing workouts
-are marked exported by the migration, even if they were never actually sent to
-Health Connect; they are not automatically exported.
+On 2026-11-30, the pre-release database was reset to schema version 1 with
+the current tables and no historical migrations. Older databases, including
+the previous versions 1 through 7, are not compatible. Back up existing data
+before explicitly clearing app storage or reinstalling; the app never
+automatically deletes an incompatible database. Old backups require conversion
+before they can be used with this schema.
 
 After a temporary loss, the current workout is resumed only if the rower
 reports an active or paused session and at least one comparable counter has
@@ -223,9 +226,8 @@ The dashboard and history observe three activity-scoped ViewModels:
 `RowerViewModel` forwards actions to the service, `WorkoutHistoryViewModel` observes saved
 workouts and storage errors, and `ExportViewModel` coordinates export settings.
 The activity handles permissions and the screen-on flag; it does not own the
-connection. Database migration 4-to-5 removes the version 4 sample gap marker
-while preserving recorded samples; migration 6-to-7 adds the average heart
-rate summary column.
+connection. Database version 1 includes the current summary and sample columns,
+including average heart rate, without historical migrations.
 Background service behavior and actual reconnection still require validation
 on a device with the rower.
 

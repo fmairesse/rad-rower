@@ -14,10 +14,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
-import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
-import org.json.JSONObject
 
 @Entity(tableName = "workouts")
 internal data class Workout(
@@ -167,144 +164,13 @@ internal abstract class WorkoutDao {
     }
 }
 
-@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 7, exportSchema = true)
+@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 1, exportSchema = true)
 internal abstract class WorkoutDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
 
     companion object {
-        val MIGRATION_1_2 = object : Migration(1, 2) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE workouts ADD COLUMN exported INTEGER NOT NULL DEFAULT 1")
-            }
-        }
-
-        val MIGRATION_2_3 = object : Migration(2, 3) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE samples ADD COLUMN heartBeatBpm INTEGER")
-            }
-        }
-
-        val MIGRATION_3_4 = object : Migration(3, 4) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE samples ADD COLUMN gapBefore INTEGER NOT NULL DEFAULT 0")
-            }
-        }
-
-        val MIGRATION_4_5 = object : Migration(4, 5) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("""
-                    CREATE TABLE samples_new (
-                        workoutId TEXT NOT NULL, sequence INTEGER NOT NULL,
-                        timestampEpochMs INTEGER NOT NULL, offsetS INTEGER NOT NULL,
-                        sessionState INTEGER NOT NULL, powerW REAL, distanceM REAL,
-                        resistanceLevel INTEGER NOT NULL, elapsedS REAL, caloriesKcal REAL,
-                        strokesCount REAL, cadenceSpm REAL, paceSPer500M REAL, speedKmh REAL,
-                        unvalidatedMetricsJson TEXT, heartBeatBpm INTEGER,
-                        PRIMARY KEY(workoutId, sequence),
-                        FOREIGN KEY(workoutId) REFERENCES workouts(id) ON UPDATE NO ACTION ON DELETE CASCADE
-                    )
-                """)
-                db.execSQL("""
-                    INSERT INTO samples_new (
-                        workoutId, sequence, timestampEpochMs, offsetS, sessionState, powerW,
-                        distanceM, resistanceLevel, elapsedS, caloriesKcal, strokesCount,
-                        cadenceSpm, paceSPer500M, speedKmh, unvalidatedMetricsJson, heartBeatBpm
-                    )
-                    SELECT workoutId, sequence, timestampEpochMs, offsetS, sessionState, powerW,
-                        distanceM, resistanceLevel, elapsedS, caloriesKcal, strokesCount,
-                        cadenceSpm, paceSPer500M, speedKmh, unvalidatedMetricsJson, heartBeatBpm
-                    FROM samples
-                """)
-                db.execSQL("DROP TABLE samples")
-                db.execSQL("ALTER TABLE samples_new RENAME TO samples")
-                db.execSQL("CREATE INDEX index_samples_workoutId ON samples(workoutId)")
-            }
-        }
-
-        val MIGRATION_5_6 = object : Migration(5, 6) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE workouts ADD COLUMN averagePowerW REAL")
-                db.execSQL("ALTER TABLE workouts ADD COLUMN rowerAveragePaceSPer500M REAL")
-                db.execSQL("ALTER TABLE workouts ADD COLUMN caloriesPerHour REAL")
-
-                val metricsByWorkout = mutableMapOf<String, MutableMap<String, Double>>()
-                db.query("""
-                    SELECT workoutId, unvalidatedMetricsJson FROM samples
-                    WHERE unvalidatedMetricsJson IS NOT NULL ORDER BY workoutId, sequence
-                """).use { cursor ->
-                    while (cursor.moveToNext()) {
-                        val workoutId = cursor.getString(0)
-                        val metrics = JSONObject(cursor.getString(1))
-                        val summary = metricsByWorkout.getOrPut(workoutId) { mutableMapOf() }
-                        listOf(
-                            "averageWatts" to "averagePowerW",
-                            "averagePace" to "rowerAveragePaceSPer500M",
-                            "caloriesPerHour" to "caloriesPerHour",
-                        ).forEach { (key, column) ->
-                            if (metrics.has(key) && !metrics.isNull(key)) {
-                                val value = (metrics.get(key) as? Number)?.toDouble()
-                                    ?: error("Invalid legacy workout metric: $key")
-                                require(value.isFinite()) { "Invalid legacy workout metric: $key" }
-                                summary[column] = value
-                            }
-                        }
-                    }
-                }
-                metricsByWorkout.forEach { (workoutId, metrics) ->
-                    db.execSQL(
-                        """UPDATE workouts SET
-                            averagePowerW = ?,
-                            rowerAveragePaceSPer500M = ?,
-                            caloriesPerHour = ?
-                            WHERE id = ?""",
-                        arrayOf<Any?>(
-                            metrics["averagePowerW"], metrics["rowerAveragePaceSPer500M"],
-                            metrics["caloriesPerHour"], workoutId,
-                        ),
-                    )
-                }
-
-                db.execSQL("""
-                    CREATE TABLE samples_new (
-                        workoutId TEXT NOT NULL, sequence INTEGER NOT NULL,
-                        timestampEpochMs INTEGER NOT NULL, offsetS INTEGER NOT NULL,
-                        sessionState INTEGER NOT NULL, powerW REAL, distanceM REAL,
-                        resistanceLevel INTEGER NOT NULL, elapsedS REAL, caloriesKcal REAL,
-                        strokesCount REAL, cadenceSpm REAL, paceSPer500M REAL, speedKmh REAL,
-                        heartBeatBpm INTEGER,
-                        PRIMARY KEY(workoutId, sequence),
-                        FOREIGN KEY(workoutId) REFERENCES workouts(id) ON UPDATE NO ACTION ON DELETE CASCADE
-                    )
-                """)
-                db.execSQL("""
-                    INSERT INTO samples_new (
-                        workoutId, sequence, timestampEpochMs, offsetS, sessionState, powerW,
-                        distanceM, resistanceLevel, elapsedS, caloriesKcal, strokesCount,
-                        cadenceSpm, paceSPer500M, speedKmh, heartBeatBpm
-                    )
-                    SELECT workoutId, sequence, timestampEpochMs, offsetS, sessionState, powerW,
-                        distanceM, resistanceLevel, elapsedS, caloriesKcal, strokesCount,
-                        cadenceSpm, paceSPer500M, speedKmh, heartBeatBpm
-                    FROM samples
-                """)
-                db.execSQL("DROP TABLE samples")
-                db.execSQL("ALTER TABLE samples_new RENAME TO samples")
-                db.execSQL("CREATE INDEX index_samples_workoutId ON samples(workoutId)")
-            }
-        }
-
-        val MIGRATION_6_7 = object : Migration(6, 7) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE workouts ADD COLUMN averageHeartRateBpm INTEGER")
-            }
-        }
-
         fun create(context: Context): WorkoutDatabase =
             Room.databaseBuilder(context.applicationContext, WorkoutDatabase::class.java, "workouts.db")
-                .addMigrations(
-                    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                    MIGRATION_5_6, MIGRATION_6_7,
-                )
                 .build()
     }
 }

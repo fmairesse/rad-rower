@@ -128,6 +128,12 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
 - Schema update (2026-11-30): migration 6-to-7 adds nullable
   `averageHeartRateBpm` to workouts. Android decodes telemetry offset 18 and
   keeps the latest positive reported value; zero is treated as unavailable.
+- Schema reset (2026-11-30, supersedes the migration notes above): the user
+  chose a fresh version 1 containing all current entities after losing the
+  phone's previous recordings. Remove historical migrations, their tests and
+  schema exports. Earlier databases, including the former version 1, require
+  conversion or explicit storage reset after backup. Do not enable destructive
+  migration fallback or clear device data automatically.
 
 ## D008 - Export completed Android workouts to Health Connect
 
@@ -155,9 +161,9 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
 - Background export (2026-11-23): WorkManager queues one unique task per
   eligible workout, retries failures with backoff and continues independently
   of the UI. Reopening the app also queues any pending eligible workouts.
-  Health Connect permissions cannot be requested in the background. The version
-  1 to 2 Room migration marks all existing workouts exported, regardless of
-  whether they were actually written to Health Connect. The flag is set for new
+  Health Connect permissions cannot be requested in the background. The former
+  1-to-2 migration marked existing workouts exported; it was removed by the
+  2026-11-30 schema reset. The flag is set for new
   workouts only after every write succeeds. Android controls task timing, and a
   force-stopped app cannot run the task until reopened. The UI shows export
   status and displays a toast when an export finishes while it is visible.
@@ -252,9 +258,8 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
   counters are consistent. This is a heuristic, not a verified session ID.
   Persist gap boundaries, omit segments across them, and retain the reported
   cumulative totals. Distance export interpolates across gaps between valid
-  active readings, accepting that the distribution may be inaccurate. Room
-  migration 4 to 5 removes the sample gap marker while preserving samples;
-  migration 3 to 4 remains available for older databases.
+  active readings, accepting that the distribution may be inaccurate. The
+  reset version 1 sample schema has no gap marker or historical migrations.
 - The screen and notification stop action attempt to stop the rower, finish the
   local workout and stop the service, even without confirmation. Report an
   unconfirmed rower stop. Existing short-workout and export eligibility rules

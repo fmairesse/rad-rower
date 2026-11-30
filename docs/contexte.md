@@ -10,6 +10,15 @@ Python et Bleak (`bleak/`), avant de l’utiliser dans `android/`.
 
 ## Étape actuelle
 
+On 2026-11-30, the user chose to reset the pre-release Room schema to version 1
+with the current entities. Historical migrations, their tests and old schema
+exports were removed. Earlier databases (including the old version 1) and
+backups are incompatible without conversion; back up before explicitly clearing
+app storage or reinstalling. No destructive migration fallback is enabled and
+no phone data was cleared as part of this change. App and instrumented-test
+builds passed; all 23 remaining `WorkoutPersistenceTest` tests passed on an
+isolated Android 16 emulator, including recording and reopening the database.
+
 Android history allows confirmed deletion of local workouts and their samples
 and segments; recording workouts are hidden and protected from deletion.
 Health Connect records remain untouched, and an export already in progress may
@@ -19,8 +28,8 @@ emulator; device behavior remains to be verified. See `WorkoutHistoryScreenTest.
 
 Android now uses a foreground service for the BLE connection and workout
 recording, with bounded reconnection and segments separated at connection gaps.
-Room migration 4 to 5 removes the sample gap marker while preserving samples;
-the persistence tests passed on an Android 16 emulator. Distance export
+The current sample schema has no gap marker. Earlier persistence
+tests passed on an Android 16 emulator. Distance export
 interpolates across gaps and may misrepresent the distribution. The activity
 no longer disconnects when stopped. Unit tests cover reconnection timing and
 distance export; instrumented tests cover Room continuity on an
@@ -35,7 +44,7 @@ be verified.
 On 2026-11-29, the Android instrumented suite passed on an isolated Android 16
 emulator at two display densities: 37 tests passed and three opt-in Health
 Connect tests were skipped. The grid alignment and history navigation tests
-were corrected, and the migration test now registers both 1-to-2 and 2-to-3.
+were corrected, before the later schema reset removed the historical migration tests.
 See `RowerScreenTest.kt`, `WorkoutHistoryScreenTest.kt`, and
 `WorkoutPersistenceTest.kt`.
 
@@ -55,12 +64,11 @@ unit-bearing names; schema version 1 was reset before release. Rower-reported
 sample data. Rower-reported `averagePace` and the derived `caloriesPerHour`
 are saved in workout columns as well; rower average pace remains distinct from
 pace calculated using cumulative distance and elapsed time. The old flexible
-sample JSON is no longer stored. Room migration 5 to 6 adds all three summary
-columns, migrates legacy summary metrics, and removes the sample JSON while
-preserving typed sample fields. Android also decodes average heart rate from
+sample JSON is no longer stored. The reset version 1 schema contains all three
+summary columns and typed sample fields. Android also decodes average heart rate from
 telemetry offset 18 and stores its latest positive value as
 `workouts.averageHeartRateBpm`; zero does not overwrite a measured value. Room
-migration 6 to 7 adds the nullable column. The Bluetooth layer always
+schema version 1 includes this nullable column. The Bluetooth layer always
 provides a numeric resistance level (default 1, then the last valid level) and
 normalizes rower state 10 to `IDLE`. The same unit-bearing metric names and
 Bluetooth normalization are now used by the web application.
@@ -91,8 +99,8 @@ emulator; the current layout and permission UX still need device validation.
 See `android/README.md` for operation and limitations.
 
 Android now queues completed, non-partial workouts with valid times for
-background Health Connect export using WorkManager. The version 1 to 2 Room
-migration marks all existing workouts exported without verifying remote data.
+background Health Connect export using WorkManager. The historical version 1
+to 2 migration marked existing workouts exported; it was removed in the reset.
 The history shows export status; pending exports are retried and are queued
 again when the app opens. Permissions still require foreground user interaction.
 See `WorkoutPersistenceTest.kt`, `HealthConnectExportTest.kt`, and
