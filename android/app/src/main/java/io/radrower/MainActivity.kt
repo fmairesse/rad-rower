@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
             bluetoothPermissionPending = false
             refreshAvailability()
             if (foreground && permissionGranted && bluetoothEnabled) {
-                (application as RadrowerApplication).rowerService.connectAutomatically()
+                rowerViewModel.connect()
             }
             requestStartupPermissions()
         }
@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             refreshAvailability()
             if (foreground && permissionGranted && bluetoothEnabled) {
-                (application as RadrowerApplication).rowerService.connectAutomatically()
+                rowerViewModel.connect()
             }
         }
 
@@ -324,6 +324,7 @@ internal fun RowerScreen(
     workouts: List<Workout>? = emptyList(),
     storageError: String? = null,
     onHistory: () -> Unit = {},
+    onHome: () -> Unit = {},
 ) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
@@ -370,6 +371,9 @@ internal fun RowerScreen(
                 horizontalArrangement = Arrangement.spacedBy(spacing),
                 verticalArrangement = Arrangement.spacedBy(spacing),
             ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    OutlinedButton(onClick = onHome) { Text("Home") }
+                }
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text("RADROWER", style = MaterialTheme.typography.headlineMedium)
                 }

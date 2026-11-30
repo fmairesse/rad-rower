@@ -1,24 +1,31 @@
 package io.radrower
 
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import java.text.DateFormat
 import java.util.Date
+import java.util.concurrent.atomic.AtomicInteger
 
 class WorkoutHistoryScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -124,7 +131,36 @@ class WorkoutHistoryScreenTest {
         compose.onNodeWithText("No workouts saved yet.").assertDoesNotExist()
     }
 
-    @Test fun navigationAndSystemBackReturnToDashboard() {
+    @Test fun homeShowsAggregatesAndBluetoothConnection() {
+        compose.setContent {
+            HomeScreen(
+                state = RowerUiState(connection = ConnectionState.STREAMING),
+                permissionGranted = true,
+                bluetoothEnabled = true,
+                bluetoothAvailable = true,
+                workouts = listOf(
+                    workout("one"),
+                    workout("partial", 1_600_000_000_000).copy(
+                        status = "interrupted",
+                        partial = true,
+                        distanceM = 1_900.0,
+                        elapsedS = 123.0,
+                    ),
+                    workout("active").copy(status = "recording"),
+                ),
+                storageError = null,
+                onStartWorkout = {},
+                onHistory = {},
+            )
+        }
+
+        compose.onNodeWithText("3 km").assertIsDisplayed()
+        compose.onNodeWithText("1 h 04 min").assertIsDisplayed()
+        compose.onNodeWithText("Workout history (2)").assertIsDisplayed()
+        compose.onNodeWithText("Bluetooth connected").assertIsDisplayed()
+    }
+
+    @Test fun navigationAndSystemBackReturnToHome() {
         compose.setContent {
             RadrowerScreens(
                 state = RowerUiState(),
@@ -141,12 +177,11 @@ class WorkoutHistoryScreenTest {
                 onDeleteWorkout = {},
             )
         }
-        compose.onNodeWithText("View workout history").performScrollTo().performClick()
+        compose.onNodeWithText("Workout history (1)").performClick()
         compose.onNodeWithText("Workout history").assertIsDisplayed()
-        compose.onNodeWithText("Back to dashboard").performClick()
-        compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("RADROWER"))
+        compose.onNodeWithText("Back to home").performClick()
         compose.onNodeWithText("RADROWER").assertIsDisplayed()
-        compose.onNodeWithText("View workout history").performScrollTo().performClick()
+        compose.onNodeWithText("Workout history (1)").performClick()
         compose.onNodeWithText("Workout history").assertIsDisplayed()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
@@ -154,10 +189,96 @@ class WorkoutHistoryScreenTest {
             )
         }
         compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithTag("dashboardGrid").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("startWorkoutButton").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("RADROWER"))
         compose.onNodeWithText("RADROWER").assertIsDisplayed()
+    }
+
+    @Test fun startActionConnectsThenStartsOnlyFromConfirmedIdleState() {
+        var state by mutableStateOf(RowerUiState())
+        var attempts = 0
+        val starts = AtomicInteger()
+        compose.setContent {
+            RadrowerScreens(
+                state = state,
+                permissionGranted = true,
+                bluetoothEnabled = true,
+                bluetoothAvailable = true,
+                onPermission = {},
+                onEnableBluetooth = {},
+                onRetry = {
+                    attempts++
+                    state = state.copy(connection = ConnectionState.SCANNING)
+                },
+                onToggle = { starts.incrementAndGet() },
+                onStop = {},
+                workouts = emptyList(),
+                storageError = null,
+                onDeleteWorkout = {},
+            )
+        }
+
+        compose.onNodeWithTag("startWorkoutButton").assertIsEnabled().performClick()
+        compose.onNodeWithTag("startWorkoutButton").assertIsNotEnabled()
+        compose.onNodeWithText("Connecting…").assertIsDisplayed()
+        compose.onAllNodesWithText("Bluetooth not connected").assertCountEquals(0)
+        compose.runOnIdle {
+            assertEquals(1, attempts)
+            state = RowerUiState(
+                connection = ConnectionState.STREAMING,
+            )
+        }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Session").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle { assertEquals(0, starts.get()) }
+        compose.runOnIdle {
+            state = state.copy(
+                readings = mapOf("sessionState" to Reading(1, SystemClock.elapsedRealtime())),
+            )
+        }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            starts.get() == 1
+        }
+        compose.runOnIdle { assertEquals(1, starts.get()) }
+    }
+
+    @Test fun startActionEnablesBluetoothAndDoesNotToggleAnActiveWorkout() {
+        var enableRequests = 0
+        var starts = 0
+        var state by mutableStateOf(RowerUiState())
+        var bluetoothEnabled by mutableStateOf(false)
+        compose.setContent {
+            RadrowerScreens(
+                state = state,
+                permissionGranted = true,
+                bluetoothEnabled = bluetoothEnabled,
+                bluetoothAvailable = true,
+                onPermission = {},
+                onEnableBluetooth = { enableRequests++ },
+                onRetry = {},
+                onToggle = { starts++ },
+                onStop = {},
+                workouts = emptyList(),
+                storageError = null,
+                onDeleteWorkout = {},
+            )
+        }
+
+        compose.onNodeWithTag("startWorkoutButton").performClick()
+        compose.runOnIdle { assertEquals(1, enableRequests) }
+        compose.runOnIdle {
+            bluetoothEnabled = true
+            state = RowerUiState(
+                connection = ConnectionState.STREAMING,
+                readings = mapOf("sessionState" to Reading(2, SystemClock.elapsedRealtime())),
+                workoutActive = true,
+            )
+        }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Session").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle { assertEquals(0, starts) }
     }
 
     @Test fun deletionRequiresConfirmationAndTargetsSelectedWorkout() {

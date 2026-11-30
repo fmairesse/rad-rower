@@ -9,6 +9,17 @@ after 12 seconds. If the initial attempt fails, use **Retry connection** to
 try again. After an explicit stop or failure, reopening the app does not start
 a new attempt automatically.
 
+The home screen summarizes distance and rower-reported workout time across all
+saved, non-recording sessions, including partial and interrupted workouts;
+unavailable measurements are omitted from totals. It shows the elapsed span
+since the oldest saved session and links to workout history. **Start workout**
+requests Bluetooth permission or asks Android to turn Bluetooth on when needed,
+then starts or restarts the tracking service if disconnected. While connecting,
+the button is disabled and shows progress. Once connected, Radrower opens the
+workout screen and sends Start only if a recent rower reading confirms the
+machine is idle. If its state is unknown, active or paused, no Start command is
+sent.
+
 On Android 12 and newer, grant the nearby-devices permissions. On Android 11
 and earlier, Bluetooth scanning requires location permission and may require
 location services to be enabled. Bluetooth itself must also be enabled.
@@ -57,10 +68,11 @@ selected, so avoid running the app near multiple machines with that name.
 Workouts are saved on this device in a Room/SQLite database. Recording begins
 when the rower reports an active or paused session. Metric updates and session
 states are saved as timestamped samples; the summary keeps the highest
-cumulative counters when the rower resets them at the end. Open **View workout
-history** on the dashboard to see all workouts, newest first, with their start
-date and time, duration, distance and calories. Duration is the elapsed time
-reported by the rower; unavailable values are shown as a dash. Recording,
+cumulative counters when the rower resets them at the end. Open **Workout
+history** from the home screen or workout screen to see saved workouts, newest
+first, with their start date and time, duration, distance and calories.
+Duration is the elapsed time reported by the rower; unavailable values are
+shown as a dash. Recording,
 interrupted and partial workouts remain visible with their status. A workout
 still being recorded is not shown in history until it ends or is interrupted.
 Use the delete icon on a history card and confirm to permanently remove the
