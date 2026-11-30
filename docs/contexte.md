@@ -193,6 +193,10 @@ L’application web affiche l’octet 17 du message de 50 octets comme rythme
 cardiaque en bpm, sans l’enregistrer ni l’exporter. L’utilisateur a validé
 cette interprétation ; la signification de la valeur 0 reste inconnue et
 l’affichage signale cette incertitude.
+Elle affiche également l’octet 18 comme fréquence cardiaque moyenne, sans
+l’enregistrer ni l’exporter. L’utilisateur a validé cette interprétation après
+un essai le 2026-11-30 ; la signification de 0 et le calcul exact restent à
+établir. L’interface conserve pour l’instant son avertissement provisoire.
 
 `bleak/04-start-session.py` rejoue le démarrage de session d’iFit (message `17`
 puis `0d` état 2) d’après l’analyse de `btsnoop_hci-start.log`. Par défaut c’est
@@ -265,7 +269,7 @@ notes de protocole.
 ## Hypothèses et inconnues
 
 - Le sens des échanges d’init (`08`, `0a`, `2c`, `17`) est inconnu.
-- Champs non décodés ou de sens incertain : offsets 16 et 18–20 du corps de 50 octets,
+- Champs non décodés ou de sens incertain : offsets 16 et 19–20 du corps de 50 octets,
   offsets 38–39 et 42 (constants), messages
   `0c` et délai avant l’état 10. Les octets 15–16 de `ff 11` sont interprétés
   comme l’allure moyenne et fortement confirmés par le log du 2026-11-24. Les
@@ -287,8 +291,9 @@ Distance : décodage confirmé en direct (`07-distance.py`) ; l’écart de 1,6 
 `session-4` correspond à 1,609 (km → miles) : console en miles à ce moment
 (confirmé). L’allure moyenne de `ff 11` est fortement confirmée par le log du
 2026-11-24 en la comparant au temps et à la distance BLE ; la console ne l’affiche
-pas. La valeur cardiaque de l’offset 17 a été validée par l’utilisateur ;
-étudier le sens de 0 et de l’offset 18. `03-telemetry.py` affiche les autres champs
+pas. Les valeurs cardiaques des offsets 17 et 18 ont été validées par
+l’utilisateur ; étudier le sens de 0 et le calcul exact de la moyenne.
+`03-telemetry.py` affiche les autres champs
 qui restent à vérifier en direct sur le rameur (temps, calories, cals/hr
 calculées, puissance moyenne, durée de pause). Restent inconnus : offsets 16 et
 19–20 du corps de 50 octets, offsets 38–39 et 42 (constants), messages `0c`,

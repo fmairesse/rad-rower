@@ -112,6 +112,7 @@ if (!globalThis.Vue) {
         ["averagePace", "Average pace", "/ 500 m"],
         ["cadenceSpm", "Cadence", "strokes/min"],
         ["heartRateBpm", "Heart rate", "bpm"],
+        ["averageHeartRateBpm", "Average heart rate", "bpm"],
         ["distanceM", "Distance", "m"],
         ["strokesCount", "Stroke count", "strokesCount"],
         ["speedKmh", "Speed", "km/h"],
@@ -136,6 +137,8 @@ if (!globalThis.Vue) {
             key === "speedKmh" ? "Calculated from pace" :
             key === "caloriesPerHour" ? "Estimated from power" :
             key === "heartRateBpm" && value === 0 ? "Zero reading · meaning unknown" :
+            key === "averageHeartRateBpm" && value != null
+              ? "Offset 18 · interpretation unconfirmed" :
             ["paused", "averagePace", "averageWatts"].includes(key) ? "Likely interpretation, not yet confirmed" :
             value == null ? "Value unavailable" : "Data from the rower",
         };

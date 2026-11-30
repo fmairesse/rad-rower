@@ -71,7 +71,8 @@ test("reassembles telemetry, ignores stale header padding and checks checksum", 
   const result = assembler.feed(frames.at(-1));
   assert.equal(result.checksumOk, true);
   assert.deepEqual(decodeMessage(result.body), { powerW: 300, distanceM: 1234, resistanceLevel: 24,
-    heartRateBpm: 0, sessionState: 0, elapsedS: 0, caloriesKcal: 0, averageWatts: 0, paused: 0, caloriesPerHour: 1148 });
+    heartRateBpm: 0, averageHeartRateBpm: 0, sessionState: 0, elapsedS: 0,
+    caloriesKcal: 0, averageWatts: 0, paused: 0, caloriesPerHour: 1148 });
   frames[1][12] ^= 1;
   let corrupted;
   for (const frame of frames) corrupted = assembler.feed(frame);
@@ -130,10 +131,11 @@ test("handles unset, unknown and all validated resistance encodings without inve
     body[9] = raw;
     assert.equal(decodeMessage(body).resistanceLevel, expected[index]);
   });
+  body[18] = 84;
   body.fill(0xff, 10, 18);
   assert.deepEqual(decodeMessage(body), { powerW: null, distanceM: null, resistanceLevel: null,
     sessionState: null, elapsedS: null, caloriesKcal: null, averageWatts: null, paused: null,
-    caloriesPerHour: null, heartRateBpm: null });
+    caloriesPerHour: null, heartRateBpm: null, averageHeartRateBpm: null });
 });
 
 test("decodes heart rate from 50-byte telemetry without treating zero as unavailable", () => {
@@ -142,13 +144,17 @@ test("decodes heart rate from 50-byte telemetry without treating zero as unavail
   body[17] = 85;
   body[18] = 84;
   assert.equal(decodeMessage(body).heartRateBpm, 85);
+  assert.equal(decodeMessage(body).averageHeartRateBpm, 84);
   body[17] = 0;
+  body[18] = 0;
   assert.equal(decodeMessage(body).heartRateBpm, 0);
+  assert.equal(decodeMessage(body).averageHeartRateBpm, 0);
 
   const alternate = new Uint8Array(52);
   alternate.set(body);
   alternate[3] = 0x30;
   assert.equal(Object.hasOwn(decodeMessage(alternate), "heartRateBpm"), false);
+  assert.equal(Object.hasOwn(decodeMessage(alternate), "averageHeartRateBpm"), false);
 });
 
 test("decodes session telemetry and average pace using the Python offsets", () => {

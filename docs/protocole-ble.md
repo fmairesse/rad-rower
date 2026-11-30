@@ -320,13 +320,17 @@ Offsets du corps du message de 50 octets (`01 04 02 2e …`) :
 | 45 | durée cumulée des pauses en s (le rameur se met en pause seul quand on arrête de ramer) | **probable** : 12 puis 24 s et 6 puis 12 s, pauses relevées dans les logs 2 et 4 |
 | 25 | état : 1, 2, 3, 4 comme avant ; vu **10** (0x0a) avant le start de `session-4`, juste au branchement, avec les restes d’une session précédente (temps 298 s sur 16 bits aux octets 30-31, calories ≈ 0,1) | **10 : hypothèse** : session arrêtée par le rameur après inactivité (voir ci-dessous) |
 | 17 | rythme cardiaque, en battements par minute | **validé par l’utilisateur le 2026-11-24** après affichage de l’octet brut dans l’application web ; méthode et conditions de comparaison non détaillées. La signification de 0 reste à établir |
-| 18 | valeur nulle sur les 459 messages antérieurs ; non nulle dans `bugreport/bleak-202611242259.log` | rôle inconnu, non confirmé par la validation de l’offset 17 |
+| 18 | rythme cardiaque moyen en bpm | **validé par l’utilisateur le 2026-11-30** après un essai avec l’affichage web ; méthode et conditions de comparaison non détaillées. La signification de 0 et le calcul exact de la moyenne restent à établir |
 | 19–20 | valaient 0 ou 1 dans les sessions antérieures, avec des changements liés à l’historique ; prennent d’autres valeurs dans `bleak-202611242259.log` | rôle inconnu ; les hypothèses initiales de simples drapeaux ne suffisent pas à expliquer le nouveau log |
 | 16, 38-39, 42 | constants sur 459 messages, 3 résistances différentes : `46` (70), `2c 01` (300), `b4` (180) | inconnu ; peut-être la configuration du rameur ou de l’utilisateur (hypothèse sans preuve) |
 | 14-15, 23-24, 28-29, 32-33, 37, 41, 43-44, 46-48 | toujours 0 sur 459 messages (les offsets 46-48 contiennent les coups et la cadence du 750R chez QZ) | inutilisés avec ce poll, ou jamais activés |
 
 L’application web affiche l’octet 17 sous « Heart rate » en bpm, y compris 0
 avec un avertissement, sans l’enregistrer dans les séances web ni l’exporter.
+Elle affiche aussi l’octet 18 sous « Average heart rate », avec un avertissement
+provisoire indiquant que son interprétation reste à confirmer, malgré la
+validation ultérieure par l’utilisateur ; cette valeur n’est pas non plus
+enregistrée ni exportée, et la signification de 0 est inconnue.
 L’application Android décode aussi l’octet 17, l’affiche, l’enregistre dans `samples.heartBeatBpm` (0 ignoré) et l’exporte en `HeartRateRecord` Health Connect (échantillons en cours de rame, 1–300 bpm).
 
 `ff 11`, octets 15-16 (u16 LE) : allure moyenne en s/500 m, désormais **fortement
@@ -391,7 +395,7 @@ messages de 35 octets (`session-1`, 22:01:32 et 22:03:20) contiennent
 36 octets) contiennent des identifiants du matériel (numéro de série, version) :
 ne pas les versionner.
 
-**Non établi** : le rôle des octets 16, 18–20, 38-39, 42 et des messages `0c`,
+**Non établi** : le rôle des octets 16, 19–20, 38-39, 42 et des messages `0c`,
 la valeur 10 de l’état (hypothèse ci-dessous), l’effet de chaque trame prise
 isolément (par exemple si le `17` avant `0d` est nécessaire) et le comportement
 d’un arrêt depuis l’état 2 sans pause préalable.

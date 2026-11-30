@@ -144,7 +144,7 @@ export class SessionRecorder {
     const sampleState = values.sessionState ?? this.rowerState;
     if (values.sessionState != null) this.rowerState = values.sessionState;
     const metrics = Object.fromEntries(Object.entries(values)
-      .filter(([key, value]) => key !== "heartRateBpm" &&
+      .filter(([key, value]) => !["heartRateBpm", "averageHeartRateBpm"].includes(key) &&
         (value === null || typeof value === "number" || typeof value === "string")));
     const finishing = [1, 4, 10].includes(values.sessionState);
     for (const key of SUMMARY_COUNTERS) {

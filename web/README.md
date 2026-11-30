@@ -87,6 +87,12 @@ message in bpm. The user confirmed the displayed value as heart rate on
 2026-11-24; the comparison method and conditions were not recorded. Zero is
 displayed with a warning because its meaning remains unknown. Heart rate is
 not saved in workout samples or exported.
+The "Average heart rate" card displays byte 18 of that message in bpm. The user
+confirmed this interpretation after a trial on 2026-11-30; the comparison method
+and conditions were not recorded. The card still labels the interpretation as
+unconfirmed; the meaning of zero and the exact averaging method remain unknown.
+The value is not saved or exported. Both cards clear when telemetry is
+unavailable and mark old readings as stale.
 
 - [`protocol.js`](protocol.js) ports the initialization, poll messages,
   reassembly, resistance mapping, and known telemetry decoding from

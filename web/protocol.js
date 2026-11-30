@@ -127,7 +127,10 @@ export function decodeMessage(body) {
     if (body.slice(10, 18).every((byte) => byte === 0xff)) {
       const values = { powerW: null, distanceM: null, resistanceLevel: null, sessionState: null,
         elapsedS: null, caloriesKcal: null, averageWatts: null, paused: null, caloriesPerHour: null };
-      if (body[3] === 0x2e) values.heartRateBpm = null;
+      if (body[3] === 0x2e) {
+        values.heartRateBpm = null;
+        values.averageHeartRateBpm = null;
+      }
       return values;
     }
     const powerW = u16(body, 10);
@@ -138,7 +141,8 @@ export function decodeMessage(body) {
     };
     if (body[3] === 0x2e) {
       Object.assign(values, {
-        heartRateBpm: body[17], sessionState: body[25], elapsedS: u16(body, 21),
+        heartRateBpm: body[17], averageHeartRateBpm: body[18],
+        sessionState: body[25], elapsedS: u16(body, 21),
         caloriesKcal: u32(body, 34) / 100000, averageWatts: body[40], paused: body[45],
         caloriesPerHour: powerW ? Math.round(3.2438 * powerW + 174.66) : null,
       });
