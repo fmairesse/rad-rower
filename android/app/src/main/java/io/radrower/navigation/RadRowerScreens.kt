@@ -111,11 +111,6 @@ internal fun RadRowerScreens(
         RadRowerScreen.WORKOUT -> RowerScreen(
             state, permissionGranted, bluetoothEnabled, bluetoothAvailable,
             onPermission, onEnableBluetooth, onRetry, onToggle, onStop,
-            workouts, storageError,
-            onHistory = {
-                historyReturnScreen = RadRowerScreen.WORKOUT
-                screen = RadRowerScreen.HISTORY
-            },
             onHome = { screen = RadRowerScreen.HOME },
         )
         RadRowerScreen.HOME -> HomeScreen(

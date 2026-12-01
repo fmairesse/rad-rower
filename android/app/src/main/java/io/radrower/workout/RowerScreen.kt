@@ -33,7 +33,6 @@ import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.Reading
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
-import io.radrower.core.data.Workout
 import io.radrower.ui.formatMetric
 import io.radrower.ui.theme.RadRowerTheme
 import kotlinx.coroutines.delay
@@ -75,9 +74,6 @@ internal fun RowerScreen(
     onRetry: () -> Unit,
     onToggle: () -> Unit,
     onStop: () -> Unit,
-    workouts: List<Workout>? = emptyList(),
-    storageError: String? = null,
-    onHistory: () -> Unit = {},
     onHome: () -> Unit = {},
 ) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -184,8 +180,10 @@ internal fun RowerScreen(
                                     OutlinedButton(
                                         onClick = onStop,
                                         enabled =
-                                            !state.controlling && (state.workoutActive ||
-                                                ready && sessionState in listOf(SessionState.IN_PROGRESS, SessionState.PAUSED)),
+                                            !state.controlling && (
+                                                state.workoutActive ||
+                                                    (ready && sessionState in listOf(SessionState.IN_PROGRESS, SessionState.PAUSED))
+                                            ),
                                     ) {
                                         Text("Stop")
                                     }
@@ -194,22 +192,6 @@ internal fun RowerScreen(
                                 if (sessionState == SessionState.IN_PROGRESS) {
                                     state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                 }
-                            }
-                        }
-                    }
-                }
-                if (sessionState != SessionState.IN_PROGRESS) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Workouts", style = MaterialTheme.typography.titleLarge)
-                                storageError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                if (workouts != null) {
-                                    Text("${workouts.size} saved on this device")
-                                } else if (storageError == null) {
-                                    Text("Loading workouts…")
-                                }
-                                OutlinedButton(onClick = onHistory) { Text("View workout history") }
                             }
                         }
                     }
@@ -232,13 +214,29 @@ internal fun RowerScreen(
                                 )
                                 Text(
                                     when {
-                                        reading == null -> "Waiting for data"
-                                        stale -> "Last value · not up to date"
-                                        reading.value == null && definition.key == "resistanceLevel" ->
+                                        reading == null -> {
+                                            "Waiting for data"
+                                        }
+
+                                        stale -> {
+                                            "Last value · not up to date"
+                                        }
+
+                                        reading.value == null && definition.key == "resistanceLevel" -> {
                                             "Level not reported by the rower"
-                                        reading.value == null -> "Value unavailable"
-                                        definition.note.isNotEmpty() -> definition.note
-                                        else -> "Data from the rower"
+                                        }
+
+                                        reading.value == null -> {
+                                            "Value unavailable"
+                                        }
+
+                                        definition.note.isNotEmpty() -> {
+                                            definition.note
+                                        }
+
+                                        else -> {
+                                            "Data from the rower"
+                                        }
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                 )
