@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Radrower · Live metrics",
-  "short_name": "Radrower",
+  "name": "RadRower · Live metrics",
+  "short_name": "RadRower",
   "description": "Live metrics and session controls for the ProForm Sport RL rowing machine.",
   "start_url": "./",
   "scope": "./",

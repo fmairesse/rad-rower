@@ -68,7 +68,7 @@ export function exportWorkout(session, samples) {
         { eventTime: date(session.endedAt), eventUtcOffset: session.endUtcOffset ?? offset(session.endedAt), exerciseEventType: "STOP" },
       ],
       exerciseMetadata: { hasGps: false },
-      notes: JSON.stringify({ app: "Radrower", sessionId: session.id, partial: session.partial,
+      notes: JSON.stringify({ app: "RadRower", sessionId: session.id, partial: session.partial,
         units: { averageWatts: "W", averageCadenceSpm: "strokes/min", strokesCount: "strokes",
           averageSpeedKmh: "km/h", averagePaceSPer500M: "s/500m", averagePace: "s/500m",
           distanceM: "m", elapsedS: "s", paused: "s", caloriesKcal: "kcal" },

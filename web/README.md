@@ -1,4 +1,4 @@
-# Radrower web dashboard
+# RadRower web dashboard
 
 A static Vue 3 progressive web app (PWA) dashboard for the ProForm Sport RL
 (`I_RW`), using Web Bluetooth. Vue **3.5.13** is loaded from jsDelivr. No npm
@@ -156,7 +156,7 @@ Each notification is saved asynchronously in an atomic transaction. Stop or a
 reported end/idle state completes a workout; disconnection marks it interrupted.
 On reopening, unfinished recordings are recovered as interrupted at their last
 saved sample. Closing a page can lose pending writes, but not earlier committed
-samples. Use only one Radrower tab at a time. Storage errors are shown in the UI;
+samples. Use only one RadRower tab at a time. Storage errors are shown in the UI;
 browser eviction, private browsing or clearing site data can delete history.
 Storage is not a backup and is not shared across devices or hosting origins.
 

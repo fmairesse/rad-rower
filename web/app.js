@@ -6,7 +6,7 @@ import { IntervalsIcu } from "./intervals-icu.js";
 
 if (globalThis.isSecureContext && "serviceWorker" in navigator) {
   navigator.serviceWorker.register("./service-worker.js").catch((error) => {
-    console.warn("Radrower offline support could not be enabled.", error);
+    console.warn("RadRower offline support could not be enabled.", error);
   });
 }
 

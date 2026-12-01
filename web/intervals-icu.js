@@ -42,10 +42,10 @@ export function exportWorkout(session, samples) {
   return {
     start_date_local: localDateTime(session.startedAt),
     type: "Rowing",
-    name: "Radrower - ProForm Sport RL",
-    description: JSON.stringify({ app: "Radrower", sessionId: session.id,
+    name: "RadRower - ProForm Sport RL",
+    description: JSON.stringify({ app: "RadRower", sessionId: session.id,
       partial: Boolean(session.partial), rowerMetrics: metrics,
-      note: "Raw telemetry remains stored locally in Radrower." }),
+      note: "Raw telemetry remains stored locally in RadRower." }),
     device_name: "ProForm Sport RL",
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     trainer: true,

@@ -42,7 +42,7 @@ export class SessionStore {
         resolve(request.result);
       };
       request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(new Error("Close other Radrower tabs to update storage."));
+      request.onblocked = () => reject(new Error("Close other RadRower tabs to update storage."));
     });
   }
 
