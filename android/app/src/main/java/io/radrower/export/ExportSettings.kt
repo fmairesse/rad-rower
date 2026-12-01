@@ -1,4 +1,4 @@
-package io.radrower
+package io.radrower.export
 
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal class WorkoutExportSettings(
+internal class ExportSettings(
     private val preferences: SharedPreferences,
     private val enqueuePending: suspend () -> Unit,
     private val cancelPending: suspend () -> Unit,

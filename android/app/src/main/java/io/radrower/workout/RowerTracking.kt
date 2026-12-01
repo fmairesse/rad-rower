@@ -1,6 +1,8 @@
-package io.radrower
+package io.radrower.workout
 
 import android.os.SystemClock
+import io.radrower.core.bluetooth.ConnectionState
+import io.radrower.core.bluetooth.RowerClient
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield

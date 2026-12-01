@@ -1,4 +1,4 @@
-package io.radrower
+package io.radrower.workout.service
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -14,6 +14,15 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import io.radrower.MainActivity
+import io.radrower.RadRowerApplication
+import io.radrower.core.bluetooth.ConnectionState
+import io.radrower.core.bluetooth.RowerClient
+import io.radrower.core.bluetooth.RowerConnection
+import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.workout.TrackingEnd
+import io.radrower.workout.WorkoutRecorder
+import io.radrower.workout.runRowerTracking
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-internal class RowerServiceClient(private val app: RadrowerApplication) : RowerClient {
+internal class RowerServiceClient(private val app: RadRowerApplication) : RowerClient {
     private val preferences = app.getSharedPreferences("rower_service", Context.MODE_PRIVATE)
     private val mutableState = MutableStateFlow(RowerUiState(message = preferences.getString("last_error", null)))
     override val state: StateFlow<RowerUiState> = mutableState
@@ -92,7 +101,7 @@ internal class RowerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val app = application as RadrowerApplication
+        val app = application as RadRowerApplication
         client = app.rowerService
         client.service = this
         recorder = app.recorder
@@ -212,7 +221,7 @@ internal class RowerService : Service() {
 
     private fun notification() = NotificationCompat.Builder(this, CHANNEL_ID)
         .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-        .setContentTitle("Radrower")
+        .setContentTitle("RadRower")
         .setContentText(if (rower.state.value.connection == ConnectionState.STREAMING) "Rower tracking active" else "Connecting to rower")
         .setOngoing(true)
         .setContentIntent(PendingIntent.getActivity(

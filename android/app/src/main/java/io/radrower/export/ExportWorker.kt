@@ -1,4 +1,4 @@
-package io.radrower
+package io.radrower.export
 
 import android.content.Context
 import android.util.Log
@@ -10,17 +10,23 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import io.radrower.RadRowerApplication
+import io.radrower.core.data.Segment
+import io.radrower.core.data.Workout
+import io.radrower.core.data.WorkoutDao
+import io.radrower.core.data.WorkoutSample
+import io.radrower.export.healthconnect.HealthConnectExport
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
-class WorkoutExportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+class ExportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val id = inputData.getString(WORKOUT_ID)
         if (id == null) {
             Log.e(TAG, "Cannot export a workout without an ID")
             return Result.failure()
         }
-        val app = applicationContext as RadrowerApplication
+        val app = applicationContext as RadRowerApplication
         if (!app.exportSettings.enabled.value) return Result.success()
         try {
             val dao = app.database.workouts()
@@ -44,11 +50,11 @@ class WorkoutExportWorker(context: Context, params: WorkerParameters) : Coroutin
     }
 
     companion object {
-        private const val TAG = "WorkoutExportWorker"
+        private const val TAG = "ExportWorker"
         private const val WORKOUT_ID = "workoutId"
 
         fun enqueue(context: Context, id: String) {
-            val request = OneTimeWorkRequestBuilder<WorkoutExportWorker>()
+            val request = OneTimeWorkRequestBuilder<ExportWorker>()
                 .setInputData(workDataOf(WORKOUT_ID to id))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()

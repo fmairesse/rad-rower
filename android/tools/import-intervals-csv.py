@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconstruct Radrower summaries from an Intervals.icu CSV export."""
+"""Reconstruct RadRower summaries from an Intervals.icu CSV export."""
 
 import argparse
 from contextlib import closing
@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 TOOLS = Path(__file__).resolve().parent
-SCHEMA = TOOLS.parent / "app/schemas/io.radrower.WorkoutDatabase/1.json"
+SCHEMA = TOOLS.parent / "app/schemas/io.radrower.core.data.RadRowerDatabase/1.json"
 PACKAGE = "io.radrower"
 HEADERS = (
     "id", "Date", "Distance", "Moving Time", "Avg HR", "Avg Power",
@@ -197,7 +197,7 @@ def select_device(serial: str | None) -> str:
 def deploy_database(output: Path, serial: str | None) -> Path:
     serial = select_device(serial)
     adb(serial, "shell", "run-as", PACKAGE, "id")
-    print("Deployment force-stops Radrower. Do not continue during a workout.")
+    print("Deployment force-stops RadRower. Do not continue during a workout.")
     if input("Confirm no workout is active and deploy? [y/N] ").strip().lower() != "y":
         raise ValueError("Deployment cancelled; generated database is unchanged")
     backup = output.with_name(f"{output.name}.before-deploy-{uuid.uuid4().hex}.db")
@@ -239,7 +239,7 @@ def deploy_database(output: Path, serial: str | None) -> Path:
         raise
     else:
         adb(serial, "shell", "run-as", PACKAGE, "rm", "-f", staged)
-    print("Deployment verified. Reopen Radrower manually when the rower is off.")
+    print("Deployment verified. Reopen RadRower manually when the rower is off.")
     return backup
 
 

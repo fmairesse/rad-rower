@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Give every workout in the Radrower database of a connected phone a new UUID.
+"""Give every workout in the RadRower database of a connected phone a new UUID.
 
 Health Connect record IDs are derived from the workout ID ("radrower:<id>:..."),
 so a new ID makes the next export create fresh records instead of overwriting

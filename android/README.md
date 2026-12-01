@@ -1,10 +1,10 @@
-# Radrower Android
+# RadRower Android
 
 The Android app displays ProForm Sport RL metrics and controls a session. It
 requires Android 8.0 (API 26) or newer and targets a Pixel 3a running Android 12.
 The app scans for the first device advertising as `I_RW` when first opened and
 Bluetooth permission is granted; no Bluetooth identifier is stored. Turn the
-rower on and disconnect other apps before opening Radrower. Each scan stops
+rower on and disconnect other apps before opening RadRower. Each scan stops
 after 12 seconds. If the initial attempt fails, use **Retry connection** to
 try again. After an explicit stop or failure, reopening the app does not start
 a new attempt automatically.
@@ -15,7 +15,7 @@ unavailable measurements are omitted from totals. It shows the elapsed span
 since the oldest saved session and links to workout history. **Start workout**
 requests Bluetooth permission or asks Android to turn Bluetooth on when needed,
 then starts or restarts the tracking service if disconnected. While connecting,
-the button is disabled and shows progress. Once connected, Radrower opens the
+the button is disabled and shows progress. Once connected, RadRower opens the
 workout screen and sends Start only if a recent rower reading confirms the
 machine is idle. If its state is unknown, active or paused, no Start command is
 sent.
@@ -129,7 +129,7 @@ android/tools/backup-db.sh ./backups/workouts.db --serial DEVICE
 ```
 
 The output file must not already exist. The script requires a debuggable
-Radrower build and `python3`; it force-stops the app to copy the database and
+RadRower build and `python3`; it force-stops the app to copy the database and
 its SQLite journal consistently, then validates the resulting file. Do not run
 it during an active workout. The backup file contains personal workout data;
 store it somewhere private.
@@ -171,7 +171,7 @@ distance and moving time; exported `Avg Speed` and `Pace` are validated but not
 used. Source activity IDs generate stable UUIDs. Missing telemetry remains
 absent: there are no samples, segments or invented cadence/stroke values.
 
-Deployment additionally requires `adb`, Bash and a debuggable Radrower build
+Deployment additionally requires `adb`, Bash and a debuggable RadRower build
 with the matching Room schema. It asks for confirmation that no workout is
 active, then uses `backup-db.sh` to save a unique `*.before-deploy-*.db` file
 beside the generated database. It refuses to replace a nonempty or incompatible
@@ -191,7 +191,7 @@ written are not removed. A workout whose export did not finish remains pending.
 Re-enabling the switch queues all eligible pending workouts. The switch does
 not revoke Health Connect permissions or change the launch permission flow.
 **Workout history** shows whether each eligible workout is exported or pending;
-other workouts are not eligible. Radrower writes an
+other workouts are not eligible. RadRower writes an
 indoor rowing exercise session, active calories when available,
 one-minute distance records derived from the rower's cumulative counter, and a
 timestamped power and heart-rate records when measured samples are available.
@@ -208,7 +208,7 @@ may differ from the stored summary total. Speed records and exercise laps are
 not exported. Only active-session power and heart-rate samples are exported;
 pause, missing and invalid samples are omitted. Other raw telemetry is not
 exported.
-Radrower does not read Health Connect data.
+RadRower does not read Health Connect data.
 WorkManager persists each export independently of the app's UI, so it can run
 after the app is closed and retry failures with increasing delays. Android
 controls the exact execution time; force-stopping the app prevents background
@@ -222,7 +222,7 @@ Ordinary WorkManager tasks have a limited execution window; unusually long
 exports may be stopped and retried.
 
 Before re-exporting a workout exported with an older version, remove its old
-Radrower data in Health Connect. Old distance records are not removed
+RadRower data in Health Connect. Old distance records are not removed
 automatically and would otherwise duplicate distance.
 
 Google Fit can write back records it reads from Health Connect, duplicating
@@ -270,12 +270,17 @@ Build and run unit tests from the repository root:
 android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest
 ```
 
+Android code is organized into Kotlin packages under `io.radrower`: shared
+Bluetooth, data and UI theme code lives under `core/`; screens are grouped by
+`home/`, `workout/` and `history/list/`; export and navigation have their own
+packages. These are packages in the single `:app` Gradle module.
+
 The dashboard and history observe three activity-scoped ViewModels:
-`RowerViewModel` forwards actions to the service, `WorkoutHistoryViewModel` observes saved
-workouts and storage errors, and `ExportViewModel` coordinates export settings.
-The activity handles permissions and the screen-on flag; it does not own the
-connection. Database version 1 includes the current summary and sample columns,
-including average heart rate, without historical migrations.
+`RowerViewModel` forwards actions to the service, `HistoryListViewModel` observes
+saved workouts and storage errors, and `ExportViewModel` coordinates export
+settings. The activity handles permissions and the screen-on flag; it does not
+own the connection. `RadRowerDatabase` version 1 includes the current summary
+and sample columns, including average heart rate, without historical migrations.
 Background service behavior and actual reconnection still require validation
 on a device with the rower.
 

@@ -11,7 +11,7 @@ usage() {
     cat <<'EOF'
 Usage: android/tools/backup-db.sh OUTPUT.db [--serial DEVICE] [--yes]
 
-Creates a consistent SQLite backup of the connected Radrower app database.
+Creates a consistent SQLite backup of the connected RadRower app database.
 The app must be installed as a debuggable build. The app is force-stopped
 before copying, so do not run this during an active workout.
 Existing output files are never overwritten.
@@ -100,7 +100,7 @@ if ! "$ADB" -s "$serial" get-state >/dev/null 2>&1; then
 fi
 
 if ! "$ADB" -s "$serial" shell run-as "$PACKAGE" id >/dev/null 2>&1; then
-    echo "Cannot access $PACKAGE with run-as; install a debuggable Radrower build." >&2
+    echo "Cannot access $PACKAGE with run-as; install a debuggable RadRower build." >&2
     exit 1
 fi
 
@@ -109,7 +109,7 @@ if [[ "$assume_yes" == false ]]; then
         echo "Run from a terminal or pass --yes after confirming no workout is active." >&2
         exit 1
     fi
-    echo "This will force-stop Radrower. Do not continue during an active workout."
+    echo "This will force-stop RadRower. Do not continue during an active workout."
     read -r -p "Continue? [y/N] " answer
     if [[ ! "$answer" =~ ^[Yy]$ ]]; then
         echo "Backup cancelled."

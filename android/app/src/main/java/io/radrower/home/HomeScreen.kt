@@ -1,4 +1,4 @@
-package io.radrower
+package io.radrower.home
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,6 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.radrower.core.bluetooth.ConnectionState
+import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.data.Workout
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.Period

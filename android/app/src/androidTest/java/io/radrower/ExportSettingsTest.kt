@@ -1,5 +1,6 @@
 package io.radrower
 
+import io.radrower.export.ExportSettings
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -12,7 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class WorkoutExportSettingsTest {
+class ExportSettingsTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val preferences = context.getSharedPreferences("export-settings-test", Context.MODE_PRIVATE)
 
@@ -23,7 +24,7 @@ class WorkoutExportSettingsTest {
     @Test fun settingPersistsAndControlsScheduling() = runBlocking {
         var enqueued = 0
         var cancelled = 0
-        fun settings() = WorkoutExportSettings(
+        fun settings() = ExportSettings(
             preferences,
             enqueuePending = { enqueued++ },
             cancelPending = { cancelled++ },

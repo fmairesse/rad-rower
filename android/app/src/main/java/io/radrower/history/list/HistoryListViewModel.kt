@@ -1,10 +1,12 @@
-package io.radrower
+package io.radrower.history.list
 
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.radrower.RadRowerApplication
+import io.radrower.core.data.Workout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -16,13 +18,13 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal class WorkoutHistoryViewModel(
+internal class HistoryListViewModel(
     workoutsSource: Flow<List<Workout>>,
     val storageError: StateFlow<String?>,
     private val deleteHistoryWorkout: suspend (String) -> Int,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val logError: (String, Exception) -> Unit = { message, error ->
-        Log.e("WorkoutHistoryViewModel", message, error)
+        Log.e("HistoryListViewModel", message, error)
     },
 ) : ViewModel() {
     private val mutableWorkouts = MutableStateFlow<List<Workout>?>(null)
@@ -56,9 +58,9 @@ internal class WorkoutHistoryViewModel(
     }
 
     companion object {
-        fun factory(app: RadrowerApplication) = viewModelFactory {
+        fun factory(app: RadRowerApplication) = viewModelFactory {
             initializer {
-                WorkoutHistoryViewModel(
+                HistoryListViewModel(
                     workoutsSource = app.database.workouts().observeWorkouts(),
                     storageError = app.recorder.error,
                     deleteHistoryWorkout = app.database.workouts()::deleteHistoryWorkout,

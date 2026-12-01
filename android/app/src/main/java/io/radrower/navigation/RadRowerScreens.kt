@@ -1,0 +1,154 @@
+package io.radrower.navigation
+
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import io.radrower.core.bluetooth.ConnectionState
+import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.data.Workout
+import io.radrower.history.list.HistoryListScreen
+import io.radrower.home.HomeScreen
+import io.radrower.workout.RowerScreen
+import io.radrower.home.canAutomaticallyStartWorkout
+
+private enum class RadRowerScreen { HOME, WORKOUT, HISTORY }
+private enum class StartRequestStage { NONE, PERMISSION, BLUETOOTH, CONNECTING, WAITING_FOR_STATE }
+
+@Composable
+internal fun RadRowerScreens(
+    state: RowerUiState,
+    permissionGranted: Boolean,
+    bluetoothEnabled: Boolean,
+    bluetoothAvailable: Boolean,
+    onPermission: () -> Unit,
+    onEnableBluetooth: () -> Unit,
+    onRetry: () -> Unit,
+    onToggle: () -> Unit,
+    onStop: () -> Unit,
+    workouts: List<Workout>?,
+    storageError: String?,
+    exportMessage: String? = null,
+    exportEnabled: Boolean = true,
+    onExportEnabledChange: (Boolean) -> Unit = {},
+    onDeleteWorkout: (String) -> Unit,
+    deleteError: String? = null,
+) {
+    var screen by rememberSaveable { mutableStateOf(RadRowerScreen.HOME) }
+    var historyReturnScreen by rememberSaveable { mutableStateOf(RadRowerScreen.HOME) }
+    var startRequestStage by rememberSaveable { mutableStateOf(StartRequestStage.NONE) }
+    BackHandler(enabled = screen != RadRowerScreen.HOME) {
+        screen = if (screen == RadRowerScreen.HISTORY) historyReturnScreen else RadRowerScreen.HOME
+    }
+
+    fun openWorkoutAndStartWhenSafe() {
+        screen = RadRowerScreen.WORKOUT
+        val now = SystemClock.elapsedRealtime()
+        if (state.sessionState(now) == null && !state.controlling && !state.workoutActive) {
+            startRequestStage = StartRequestStage.WAITING_FOR_STATE
+        } else {
+            startRequestStage = StartRequestStage.NONE
+            if (canAutomaticallyStartWorkout(state, now)) onToggle()
+        }
+    }
+
+    LaunchedEffect(
+        screen,
+        startRequestStage,
+        permissionGranted,
+        bluetoothEnabled,
+        state.connection,
+        state.controlling,
+        state.readings["sessionState"],
+        state.workoutActive,
+        state.message,
+    ) {
+        when (startRequestStage) {
+            StartRequestStage.PERMISSION -> if (permissionGranted) {
+                if (bluetoothEnabled) {
+                    startRequestStage = StartRequestStage.CONNECTING
+                    onRetry()
+                } else {
+                    startRequestStage = StartRequestStage.BLUETOOTH
+                    onEnableBluetooth()
+                }
+            }
+            StartRequestStage.BLUETOOTH -> if (bluetoothEnabled) {
+                startRequestStage = StartRequestStage.CONNECTING
+                onRetry()
+            }
+            StartRequestStage.CONNECTING -> when (state.connection) {
+                ConnectionState.STREAMING -> openWorkoutAndStartWhenSafe()
+                ConnectionState.DISCONNECTED -> startRequestStage = StartRequestStage.NONE
+                else -> Unit
+            }
+            StartRequestStage.WAITING_FOR_STATE -> {
+                if (state.connection == ConnectionState.DISCONNECTED) {
+                    startRequestStage = StartRequestStage.NONE
+                } else if (state.connection == ConnectionState.STREAMING &&
+                    (state.controlling || state.workoutActive ||
+                        state.sessionState(SystemClock.elapsedRealtime()) != null)
+                ) {
+                    val shouldStart = canAutomaticallyStartWorkout(state, SystemClock.elapsedRealtime())
+                    startRequestStage = StartRequestStage.NONE
+                    if (shouldStart) onToggle()
+                }
+            }
+            StartRequestStage.NONE -> Unit
+        }
+    }
+
+    when (screen) {
+        RadRowerScreen.HISTORY -> HistoryListScreen(
+            workouts, storageError, { screen = historyReturnScreen },
+            exportMessage, exportEnabled, onExportEnabledChange, onDeleteWorkout, deleteError,
+            backLabel = if (historyReturnScreen == RadRowerScreen.HOME) "Back to home" else "Back to workout",
+        )
+        RadRowerScreen.WORKOUT -> RowerScreen(
+            state, permissionGranted, bluetoothEnabled, bluetoothAvailable,
+            onPermission, onEnableBluetooth, onRetry, onToggle, onStop,
+            workouts, storageError,
+            onHistory = {
+                historyReturnScreen = RadRowerScreen.WORKOUT
+                screen = RadRowerScreen.HISTORY
+            },
+            onHome = { screen = RadRowerScreen.HOME },
+        )
+        RadRowerScreen.HOME -> HomeScreen(
+            state = state,
+            permissionGranted = permissionGranted,
+            bluetoothEnabled = bluetoothEnabled,
+            bluetoothAvailable = bluetoothAvailable,
+            workouts = workouts,
+            storageError = storageError,
+            onStartWorkout = {
+                when {
+                    !bluetoothAvailable -> Unit
+                    !permissionGranted -> {
+                        startRequestStage = StartRequestStage.PERMISSION
+                        onPermission()
+                    }
+                    !bluetoothEnabled -> {
+                        startRequestStage = StartRequestStage.BLUETOOTH
+                        onEnableBluetooth()
+                    }
+                    state.connection == ConnectionState.DISCONNECTED -> {
+                        startRequestStage = StartRequestStage.CONNECTING
+                        onRetry()
+                    }
+                    state.connection == ConnectionState.STREAMING -> {
+                        openWorkoutAndStartWhenSafe()
+                    }
+                }
+            },
+            onHistory = {
+                historyReturnScreen = RadRowerScreen.HOME
+                screen = RadRowerScreen.HISTORY
+            },
+        )
+    }
+}

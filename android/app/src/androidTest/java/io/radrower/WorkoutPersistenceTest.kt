@@ -1,5 +1,14 @@
 package io.radrower
 
+import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.data.RadRowerDatabase
+import io.radrower.core.data.Segment
+import io.radrower.core.data.Workout
+import io.radrower.core.data.WorkoutDao
+import io.radrower.core.data.WorkoutSample
+import io.radrower.export.ExportSettings
+import io.radrower.export.ExportWorker
+import io.radrower.workout.WorkoutRecorder
 import androidx.room.Room
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,12 +33,12 @@ import kotlin.time.Duration.Companion.milliseconds
 class WorkoutPersistenceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val name = "workout-persistence-test.db"
-    private lateinit var database: WorkoutDatabase
+    private lateinit var database: RadRowerDatabase
     private lateinit var scope: CoroutineScope
 
     @Before fun setup() {
         context.deleteDatabase(name)
-        database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name).build()
+        database = Room.databaseBuilder(context, RadRowerDatabase::class.java, name).build()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
@@ -98,7 +107,7 @@ class WorkoutPersistenceTest {
         assertEquals(segments[1].endedAtEpochMs, segments[2].startedAtEpochMs)
         scope.cancel()
         database.close()
-        database = Room.databaseBuilder(context, WorkoutDatabase::class.java, name).build()
+        database = Room.databaseBuilder(context, RadRowerDatabase::class.java, name).build()
         assertEquals(workout, database.workouts().workouts().single())
         assertEquals(samples, database.workouts().samples(workout.id))
         assertEquals(segments, database.workouts().segments(workout.id))
@@ -117,20 +126,20 @@ class WorkoutPersistenceTest {
         dao.upsertWorkout(completed.copy(id = "invalid", endedAtEpochMs = 100))
         assertEquals(listOf("pending"), dao.pendingExports().map { it.id })
         try {
-            WorkoutExportWorker.exportPendingWorkout(dao, "pending") { _, _, _ -> error("write failed") }
+            ExportWorker.exportPendingWorkout(dao, "pending") { _, _, _ -> error("write failed") }
             fail("Expected export failure")
         } catch (_: IllegalStateException) {
             assertFalse(dao.workout("pending")!!.exported)
         }
         var writes = 0
-        assertTrue(WorkoutExportWorker.exportPendingWorkout(dao, "pending") { workout, _, _ ->
+        assertTrue(ExportWorker.exportPendingWorkout(dao, "pending") { workout, _, _ ->
             assertEquals("pending", workout.id)
             writes++
             true
         })
         assertTrue(dao.workout("pending")!!.exported)
-        assertFalse(WorkoutExportWorker.exportPendingWorkout(dao, "pending") { _, _, _ -> writes++; true })
-        assertFalse(WorkoutExportWorker.exportPendingWorkout(dao, "partial") { _, _, _ -> writes++; true })
+        assertFalse(ExportWorker.exportPendingWorkout(dao, "pending") { _, _, _ -> writes++; true })
+        assertFalse(ExportWorker.exportPendingWorkout(dao, "partial") { _, _, _ -> writes++; true })
         assertEquals(1, writes)
     }
 
@@ -161,7 +170,7 @@ class WorkoutPersistenceTest {
                 lastSampleOffsetS = 0, status = "completed", partial = false,
             ),
         )
-        assertFalse(WorkoutExportWorker.exportPendingWorkout(dao, "pending") { _, _, _ -> false })
+        assertFalse(ExportWorker.exportPendingWorkout(dao, "pending") { _, _, _ -> false })
         assertFalse(dao.workout("pending")!!.exported)
         assertEquals(listOf("pending"), dao.pendingExports().map { it.id })
     }
@@ -172,11 +181,11 @@ class WorkoutPersistenceTest {
         preferences.edit().clear().commit()
         try {
             val writes = mutableListOf<String>()
-            fun settings() = WorkoutExportSettings(
+            fun settings() = ExportSettings(
                 preferences,
                 enqueuePending = {
                     dao.pendingExports().forEach { pending ->
-                        WorkoutExportWorker.exportPendingWorkout(dao, pending.id) { workout, _, _ ->
+                        ExportWorker.exportPendingWorkout(dao, pending.id) { workout, _, _ ->
                             writes += workout.id
                             true
                         }

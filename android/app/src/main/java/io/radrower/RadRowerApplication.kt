@@ -2,25 +2,30 @@ package io.radrower
 
 import android.app.Application
 import androidx.work.WorkManager
+import io.radrower.core.data.RadRowerDatabase
+import io.radrower.export.ExportSettings
+import io.radrower.export.ExportWorker
+import io.radrower.workout.WorkoutRecorder
+import io.radrower.workout.service.RowerServiceClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 
-internal class RadrowerApplication : Application() {
+internal class RadRowerApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val database by lazy { WorkoutDatabase.create(this) }
+    val database by lazy { RadRowerDatabase.create(this) }
     val rowerService by lazy { RowerServiceClient(this) }
     val exportSettings by lazy {
-        WorkoutExportSettings(
+        ExportSettings(
             getSharedPreferences("workout_export", MODE_PRIVATE),
             enqueuePending = {
-                database.workouts().pendingExports().forEach { WorkoutExportWorker.enqueue(this, it.id) }
+                database.workouts().pendingExports().forEach { ExportWorker.enqueue(this, it.id) }
             },
             cancelPending = {
                 WorkManager.getInstance(this)
-                    .cancelAllWorkByTag(WorkoutExportWorker::class.java.name).result.get()
+                    .cancelAllWorkByTag(ExportWorker::class.java.name).result.get()
             },
         )
     }

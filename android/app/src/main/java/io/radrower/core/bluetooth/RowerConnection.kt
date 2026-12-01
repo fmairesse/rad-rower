@@ -1,4 +1,4 @@
-package io.radrower
+package io.radrower.core.bluetooth
 
 import android.Manifest
 import android.annotation.SuppressLint

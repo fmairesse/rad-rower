@@ -1,5 +1,10 @@
 package io.radrower
 
+import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.data.Workout
+import io.radrower.core.data.WorkoutSample
+import io.radrower.export.ExportWorker
+import io.radrower.export.healthconnect.HealthConnectExport
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
@@ -205,13 +210,13 @@ class HealthConnectExportTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE)
         val client = HealthConnectClient.getOrCreate(context)
-        val app = context.applicationContext as RadrowerApplication
+        val app = context.applicationContext as RadRowerApplication
         val dao = app.database.workouts()
         val workout = workout(distanceM = null, caloriesKcal = null).copy(id = "test-${UUID.randomUUID()}")
         check(client.permissionController.getGrantedPermissions().containsAll(HealthConnectExport.permissionsFor(workout)))
         dao.upsertWorkout(workout)
         try {
-            WorkoutExportWorker.enqueue(context, workout.id)
+            ExportWorker.enqueue(context, workout.id)
             withTimeout(60_000.milliseconds) {
                 while (dao.workout(workout.id)?.exported != true) delay(100.milliseconds)
             }

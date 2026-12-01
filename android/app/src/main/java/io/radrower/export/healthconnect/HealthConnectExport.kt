@@ -1,4 +1,4 @@
-package io.radrower
+package io.radrower.export.healthconnect
 
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
@@ -16,6 +16,10 @@ import androidx.health.connect.client.units.kilocalories
 import androidx.health.connect.client.units.meters
 import androidx.health.connect.client.units.metersPerSecond
 import androidx.health.connect.client.units.watts
+import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.data.Segment
+import io.radrower.core.data.Workout
+import io.radrower.core.data.WorkoutSample
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.currentCoroutineContext

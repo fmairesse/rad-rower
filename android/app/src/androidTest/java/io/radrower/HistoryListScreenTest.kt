@@ -1,5 +1,13 @@
 package io.radrower
 
+import io.radrower.core.bluetooth.ConnectionState
+import io.radrower.core.bluetooth.Reading
+import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.data.Workout
+import io.radrower.ui.formatMetric
+import io.radrower.history.list.HistoryListScreen
+import io.radrower.home.HomeScreen
+import io.radrower.navigation.RadRowerScreens
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,7 +35,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.atomic.AtomicInteger
 
-class WorkoutHistoryScreenTest {
+class HistoryListScreenTest {
     @get:Rule val compose = createComposeRule()
 
     private fun workout(
@@ -50,7 +58,7 @@ class WorkoutHistoryScreenTest {
 
     @Test fun historyShowsDetailsAndUnavailableValues() {
         compose.setContent {
-            WorkoutHistoryScreen(
+            HistoryListScreen(
                 listOf(
                     workout("one"),
                     workout("two", 1_600_000_000_000).copy(
@@ -86,14 +94,14 @@ class WorkoutHistoryScreenTest {
             DateFormat
                 .getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                 .format(Date(workouts.last().startedAtEpochMs))
-        compose.setContent { WorkoutHistoryScreen(workouts, null, {}, onDeleteWorkout = {}) }
+        compose.setContent { HistoryListScreen(workouts, null, {}, onDeleteWorkout = {}) }
         compose.onNodeWithTag("workoutHistory").performScrollToNode(hasText(oldest))
         compose.onNodeWithText(oldest).assertIsDisplayed()
     }
 
     @Test fun showsExportStatusWithoutExportButton() {
         compose.setContent {
-            WorkoutHistoryScreen(
+            HistoryListScreen(
                 listOf(
                     workout("complete"),
                     workout("exported").copy(exported = true),
@@ -113,7 +121,7 @@ class WorkoutHistoryScreenTest {
     @Test fun exportSwitchReflectsAndChangesSetting() {
         var enabled by mutableStateOf(false)
         compose.setContent {
-            WorkoutHistoryScreen(emptyList(), null, {}, exportEnabled = enabled, onExportEnabledChange = { enabled = it }, onDeleteWorkout = {})
+            HistoryListScreen(emptyList(), null, {}, exportEnabled = enabled, onExportEnabledChange = { enabled = it }, onDeleteWorkout = {})
         }
         compose.onNodeWithTag("healthConnectExportSwitch").assertIsOff().performClick().assertIsOn()
         compose.onNodeWithTag("healthConnectExportSwitch").performClick().assertIsOff()
@@ -122,7 +130,7 @@ class WorkoutHistoryScreenTest {
     @Test fun emptyAndErrorStatesAreDistinct() {
         var error by mutableStateOf<String?>(null)
         compose.setContent {
-            WorkoutHistoryScreen(emptyList(), error, {}, onDeleteWorkout = {}, deleteError = "Unable to delete workout.")
+            HistoryListScreen(emptyList(), error, {}, onDeleteWorkout = {}, deleteError = "Unable to delete workout.")
         }
         compose.onNodeWithText("No workouts saved yet.").assertIsDisplayed()
         compose.runOnIdle { error = "Unable to read workouts." }
@@ -162,7 +170,7 @@ class WorkoutHistoryScreenTest {
 
     @Test fun navigationAndSystemBackReturnToHome() {
         compose.setContent {
-            RadrowerScreens(
+            RadRowerScreens(
                 state = RowerUiState(),
                 permissionGranted = true,
                 bluetoothEnabled = true,
@@ -199,7 +207,7 @@ class WorkoutHistoryScreenTest {
         var attempts = 0
         val starts = AtomicInteger()
         compose.setContent {
-            RadrowerScreens(
+            RadRowerScreens(
                 state = state,
                 permissionGranted = true,
                 bluetoothEnabled = true,
@@ -249,7 +257,7 @@ class WorkoutHistoryScreenTest {
         var state by mutableStateOf(RowerUiState())
         var bluetoothEnabled by mutableStateOf(false)
         compose.setContent {
-            RadrowerScreens(
+            RadRowerScreens(
                 state = state,
                 permissionGranted = true,
                 bluetoothEnabled = bluetoothEnabled,
@@ -285,7 +293,7 @@ class WorkoutHistoryScreenTest {
         var workouts by mutableStateOf(listOf(workout("one"), workout("two", 1_600_000_000_000)))
         val deleted = mutableListOf<String>()
         compose.setContent {
-            WorkoutHistoryScreen(workouts, null, {}, onDeleteWorkout = { id ->
+            HistoryListScreen(workouts, null, {}, onDeleteWorkout = { id ->
                 deleted += id
                 workouts = workouts.filterNot { it.id == id }
             })
@@ -303,7 +311,7 @@ class WorkoutHistoryScreenTest {
 
     @Test fun recordingWorkoutsAreHiddenFromHistory() {
         var workouts by mutableStateOf(listOf(workout("active").copy(status = "recording")))
-        compose.setContent { WorkoutHistoryScreen(workouts, null, {}, onDeleteWorkout = {}) }
+        compose.setContent { HistoryListScreen(workouts, null, {}, onDeleteWorkout = {}) }
         compose.onNodeWithText("No workouts saved yet.").assertIsDisplayed()
         compose.onNodeWithTag("deleteWorkout:active").assertDoesNotExist()
         compose.runOnIdle { workouts = listOf(workout("active")) }

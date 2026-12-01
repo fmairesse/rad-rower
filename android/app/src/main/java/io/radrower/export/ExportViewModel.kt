@@ -1,10 +1,11 @@
-package io.radrower
+package io.radrower.export
 
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.radrower.RadRowerApplication
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +57,7 @@ internal class ExportViewModel(
     }
 
     companion object {
-        fun factory(app: RadrowerApplication) = viewModelFactory {
+        fun factory(app: RadRowerApplication) = viewModelFactory {
             initializer {
                 ExportViewModel(
                     exportEnabled = app.exportSettings.enabled,

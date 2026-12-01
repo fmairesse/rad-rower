@@ -1,5 +1,6 @@
 package io.radrower
 
+import io.radrower.core.bluetooth.RowerProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

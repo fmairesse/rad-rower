@@ -1,4 +1,4 @@
-package io.radrower
+package io.radrower.core.bluetooth
 
 /** Rower session states; code 10 is normalized to idle and all other unknown codes are unavailable. */
 internal enum class SessionState(val code: Int) {

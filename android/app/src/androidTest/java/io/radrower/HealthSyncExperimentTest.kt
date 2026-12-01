@@ -95,7 +95,7 @@ internal object HealthSyncExperiment {
                 endTime = end,
                 endZoneOffset = offset,
                 exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE,
-                title = "Radrower experiment I1",
+                title = "RadRower experiment I1",
                 segments = listOf(
                     ExerciseSegment(start, pauseStart, ExerciseSegment.EXERCISE_SEGMENT_TYPE_ROWING_MACHINE),
                     ExerciseSegment(pauseStart, pauseEnd, ExerciseSegment.EXERCISE_SEGMENT_TYPE_PAUSE),

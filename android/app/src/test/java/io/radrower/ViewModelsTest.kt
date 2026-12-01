@@ -1,5 +1,12 @@
 package io.radrower
 
+import io.radrower.core.bluetooth.ConnectionState
+import io.radrower.core.bluetooth.RowerClient
+import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.data.Workout
+import io.radrower.export.ExportViewModel
+import io.radrower.history.list.HistoryListViewModel
+import io.radrower.workout.RowerViewModel
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +47,7 @@ class ViewModelsTest {
         RowerViewModel { client }.also { store.put("rower", it) }
 
     private fun createHistoryViewModel(delete: suspend (String) -> Int = { 1 }) =
-        WorkoutHistoryViewModel(workouts, storageError, delete, dispatcher, { _, _ -> })
+        HistoryListViewModel(workouts, storageError, delete, dispatcher, { _, _ -> })
             .also { store.put("history", it) }
 
     private fun createExportViewModel(
@@ -84,7 +91,7 @@ class ViewModelsTest {
     }
 
     @Test fun exposesWorkoutReadErrors() = runTest(dispatcher) {
-        val viewModel = WorkoutHistoryViewModel(
+        val viewModel = HistoryListViewModel(
             workoutsSource = flow { throw IllegalStateException("disk error") },
             storageError = storageError,
             deleteHistoryWorkout = { 1 },

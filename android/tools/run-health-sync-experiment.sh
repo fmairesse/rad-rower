@@ -97,7 +97,7 @@ if ((api_level >= 34)); then
 else
     cat <<'EOF'
 On Android 13 and earlier, Health Connect permissions must be granted in its UI.
-On the phone, open Health Connect > App permissions > Radrower and allow:
+On the phone, open Health Connect > App permissions > RadRower and allow:
 Exercise, Distance, Power, and Exercise route.
 EOF
     if [[ ! -t 0 ]]; then

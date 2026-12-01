@@ -1,4 +1,4 @@
-package io.radrower
+package io.radrower.core.data
 
 import android.content.Context
 import androidx.room.ColumnInfo
@@ -165,12 +165,12 @@ internal abstract class WorkoutDao {
 }
 
 @Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 1, exportSchema = true)
-internal abstract class WorkoutDatabase : RoomDatabase() {
+internal abstract class RadRowerDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
 
     companion object {
-        fun create(context: Context): WorkoutDatabase =
-            Room.databaseBuilder(context.applicationContext, WorkoutDatabase::class.java, "workouts.db")
+        fun create(context: Context): RadRowerDatabase =
+            Room.databaseBuilder(context.applicationContext, RadRowerDatabase::class.java, "workouts.db")
                 .build()
     }
 }

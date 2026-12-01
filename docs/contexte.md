@@ -1,6 +1,6 @@
 # Contexte du projet
 
-Dernière mise à jour : 2026-11-30.
+Dernière mise à jour : 2026-12-01.
 
 ## Objectif
 
@@ -41,11 +41,17 @@ no phone data was cleared as part of this change. App and instrumented-test
 builds passed; all 23 remaining `WorkoutPersistenceTest` tests passed on an
 isolated Android 16 emulator, including recording and reopening the database.
 
+On 2026-12-01, Android source was reorganized into feature and shared Kotlin
+packages (`core`, `home`, `workout`, `history/list`, `export` and `navigation`)
+within the existing `:app` Gradle module. The Room class is now
+`RadRowerDatabase`; the CSV importer reads its updated schema path. Unit tests
+and Android-test compilation pass. See `android/README.md`.
+
 Android history allows confirmed deletion of local workouts and their samples
 and segments; recording workouts are hidden and protected from deletion.
 Health Connect records remain untouched, and an export already in progress may
 still write records. The history and persistence tests passed on an Android 16
-emulator; device behavior remains to be verified. See `WorkoutHistoryScreenTest.kt`,
+emulator; device behavior remains to be verified. See `HistoryListScreenTest.kt`,
 `WorkoutPersistenceTest.kt` and `android/README.md`.
 
 Android now uses a foreground service for the BLE connection and workout
@@ -67,12 +73,12 @@ On 2026-11-29, the Android instrumented suite passed on an isolated Android 16
 emulator at two display densities: 37 tests passed and three opt-in Health
 Connect tests were skipped. The grid alignment and history navigation tests
 were corrected, before the later schema reset removed the historical migration tests.
-See `RowerScreenTest.kt`, `WorkoutHistoryScreenTest.kt`, and
+See `RowerScreenTest.kt`, `HistoryListScreenTest.kt`, and
 `WorkoutPersistenceTest.kt`.
 
 Android implementation started on 2026-11-16. The Compose dashboard now scans
 automatically for `I_RW` in the foreground, shows live metrics and offers
-start, pause, resume and stop controls. `android/app/src/main/java/io/radrower/RowerConnection.kt`
+start, pause, resume and stop controls. `android/app/src/main/java/io/radrower/core/bluetooth/RowerConnection.kt`
 uses the protocol in `RowerProtocol.kt`, checks the age of the rower state and
 waits for confirmations. Unit tests cover protocol frames and command sequencing;
 simulated Compose UI tests pass on an Android 16 emulator. On 2026-11-16 the
@@ -160,7 +166,7 @@ Workout history now has a persistent Health Connect export switch, enabled by
 default. Disabling it cancels scheduled exports where possible; already written
 records remain, and unfinished exports stay pending. Re-enabling queues eligible
 pending workouts. Local recording and the permission flow remain independent.
-See `WorkoutExportSettingsTest.kt`, `WorkoutHistoryScreenTest.kt` and
+See `ExportSettingsTest.kt`, `HistoryListScreenTest.kt` and
 `android/README.md`; real-device behavior remains to be verified.
 
 On 2026-11-28, the user confirmed that doubled distances in Strava and

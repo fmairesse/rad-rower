@@ -23,7 +23,7 @@
     </queries>
 
     <application
-        android:name=".RadrowerApplication"
+        android:name=".RadRowerApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -33,7 +33,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.RadRower">
         <service
-            android:name=".RowerService"
+            android:name="io.radrower.workout.service.RowerService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
         <activity

@@ -1,4 +1,4 @@
-package io.radrower
+package io.radrower.core.bluetooth
 
 import java.util.UUID
 import kotlin.math.roundToInt

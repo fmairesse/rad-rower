@@ -1,4 +1,4 @@
-# Projet Radrower
+# Projet RadRower
 
 ## Objectif et organisation
 

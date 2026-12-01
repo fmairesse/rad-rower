@@ -1,6 +1,11 @@
-package io.radrower
+package io.radrower.workout
 
 import android.os.SystemClock
+import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.data.Segment
+import io.radrower.core.data.Workout
+import io.radrower.core.data.WorkoutDao
+import io.radrower.core.data.WorkoutSample
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
