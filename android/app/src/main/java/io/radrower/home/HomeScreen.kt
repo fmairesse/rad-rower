@@ -24,11 +24,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.data.Workout
+import io.radrower.ui.theme.RadRowerTheme
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.Period
@@ -45,12 +47,14 @@ internal data class HomeSummary(
 
 internal fun summarizeWorkouts(workouts: List<Workout>): HomeSummary {
     val history = workouts.filter { it.status != "recording" }
-    val distanceM = history.sumOf { workout ->
-        workout.distanceM?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-    }
-    val durationS = history.sumOf { workout ->
-        workout.elapsedS?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-    }
+    val distanceM =
+        history.sumOf { workout ->
+            workout.distanceM?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        }
+    val durationS =
+        history.sumOf { workout ->
+            workout.elapsedS?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        }
     return HomeSummary(
         workoutCount = history.size,
         distanceKm = (distanceM / 1_000.0).toLong(),
@@ -59,34 +63,55 @@ internal fun summarizeWorkouts(workouts: List<Workout>): HomeSummary {
     )
 }
 
-internal fun canAutomaticallyStartWorkout(state: RowerUiState, nowElapsedMs: Long): Boolean =
+internal fun canAutomaticallyStartWorkout(
+    state: RowerUiState,
+    nowElapsedMs: Long,
+): Boolean =
     state.connection == ConnectionState.STREAMING &&
         !state.controlling &&
         !state.workoutActive &&
         state.sessionState(nowElapsedMs) == SessionState.IDLE
 
-internal fun formatHistorySpan(startedAtEpochMs: Long, nowEpochMs: Long): String {
+internal fun formatHistorySpan(
+    startedAtEpochMs: Long,
+    nowEpochMs: Long,
+): String {
     val zone = ZoneId.systemDefault()
     val startDate = Instant.ofEpochMilli(startedAtEpochMs).atZone(zone).toLocalDate()
     val endDate = Instant.ofEpochMilli(maxOf(startedAtEpochMs, nowEpochMs)).atZone(zone).toLocalDate()
     val period = Period.between(startDate, endDate)
     if (period.isZero) return "today"
-    val parts = when {
-        period.years > 0 -> listOfNotNull(
-            "${period.years} ${plural(period.years, "year")}",
-            period.months.takeIf { it > 0 }?.let { "$it ${plural(it, "month")}" },
-        )
-        period.months > 0 -> listOfNotNull(
-            "${period.months} ${plural(period.months, "month")}",
-            period.days.takeIf { it > 0 }?.let { "$it ${plural(it, "day")}" },
-        )
-        period.days > 0 -> listOf("${period.days} ${plural(period.days, "day")}")
-        else -> listOf("less than a day")
-    }
+    val parts =
+        when {
+            period.years > 0 -> {
+                listOfNotNull(
+                    "${period.years} ${plural(period.years, "year")}",
+                    period.months.takeIf { it > 0 }?.let { "$it ${plural(it, "month")}" },
+                )
+            }
+
+            period.months > 0 -> {
+                listOfNotNull(
+                    "${period.months} ${plural(period.months, "month")}",
+                    period.days.takeIf { it > 0 }?.let { "$it ${plural(it, "day")}" },
+                )
+            }
+
+            period.days > 0 -> {
+                listOf("${period.days} ${plural(period.days, "day")}")
+            }
+
+            else -> {
+                listOf("less than a day")
+            }
+        }
     return "in the last ${parts.joinToString(", ")}"
 }
 
-private fun plural(value: Int, unit: String) = if (value == 1) unit else "${unit}s"
+private fun plural(
+    value: Int,
+    unit: String,
+) = if (value == 1) unit else "${unit}s"
 
 internal fun formatTotalWorkoutTime(seconds: Double): String {
     val totalMinutes = (seconds / 60.0).toLong()
@@ -112,20 +137,26 @@ internal fun HomeScreen(
         }
     }
     val summary = workouts?.let(::summarizeWorkouts)
-    val connectionInProgress = state.connection != ConnectionState.DISCONNECTED &&
-        state.connection != ConnectionState.STREAMING
-    val bluetoothStatus = when {
-        state.connection == ConnectionState.STREAMING -> "Bluetooth connected"
-        !bluetoothAvailable -> "Bluetooth unavailable"
-        !permissionGranted -> "Bluetooth permission required"
-        !bluetoothEnabled -> "Bluetooth is off"
-        else -> "Bluetooth not connected"
-    }
+    val connectionInProgress =
+        state.connection != ConnectionState.DISCONNECTED &&
+            state.connection != ConnectionState.STREAMING
+    val bluetoothStatus =
+        when {
+            state.connection == ConnectionState.STREAMING -> "Bluetooth connected"
+            !bluetoothAvailable -> "Bluetooth unavailable"
+            !permissionGranted -> "Bluetooth permission required"
+            !bluetoothEnabled -> "Bluetooth is off"
+            else -> "Bluetooth not connected"
+        }
 
     Scaffold { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text("RADROWER", style = MaterialTheme.typography.headlineMedium)
@@ -182,5 +213,36 @@ internal fun HomeScreen(
                 state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         }
+    }
+}
+
+@Preview(name = "Home screen", showSystemUi = true)
+@Composable
+private fun HomeScreenPreview() {
+    val nowEpochMs = System.currentTimeMillis()
+    RadRowerTheme {
+        HomeScreen(
+            state = RowerUiState(connection = ConnectionState.DISCONNECTED),
+            permissionGranted = true,
+            bluetoothEnabled = true,
+            bluetoothAvailable = true,
+            workouts =
+                listOf(
+                    Workout(
+                        id = "preview-workout",
+                        startedAtEpochMs = nowEpochMs - 7L * 24 * 60 * 60 * 1_000,
+                        startedOffsetS = 0,
+                        lastSampleAtEpochMs = nowEpochMs,
+                        lastSampleOffsetS = 3_600,
+                        status = "completed",
+                        partial = false,
+                        distanceM = 12_500.0,
+                        elapsedS = 3_600.0,
+                    ),
+                ),
+            storageError = null,
+            onStartWorkout = {},
+            onHistory = {},
+        )
     }
 }
