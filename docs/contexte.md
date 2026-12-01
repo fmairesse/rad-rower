@@ -172,7 +172,7 @@ See `ExportSettingsTest.kt`, `HistoryListScreenTest.kt` and
 On 2026-11-28, the user confirmed that doubled distances in Strava and
 Intervals.icu were caused by Google Fit writing back records read from Health
 Connect; revoking Google Fit's write permissions resolved the issue. For the
-affected workout, Radrower's local total and the Health Connect aggregate agreed,
+affected workout, RadRower's local total and the Health Connect aggregate agreed,
 while Strava's original FIT contained a doubled total. Health Connect
 [deduplicates overlapping activity data in aggregates](https://developer.android.com/health-and-fitness/health-connect/aggregate-data#aggregate-data-affected-by-user-selected-apps-priorities),
 so a correct aggregate does not rule out duplicate records from different apps.
@@ -196,7 +196,7 @@ neither record type provided a usable rowing-stroke cadence trace in those
 downstream apps. This is an observation about downstream display, not proof
 that Health Connect did not store the records. The synthetic cadence records
 remain in Health Connect; the experiment does not delete existing records.
-Before re-exporting an old workout, remove its old Radrower data in Health
+Before re-exporting an old workout, remove its old RadRower data in Health
 Connect to avoid retaining old distance records.
 
 `bleak/02-connection.py` maintient la connexion avec le rameur (validé par
@@ -294,7 +294,7 @@ notes de protocole.
 - `web/intervals-icu.js` exporte les séances terminées comme activités manuelles
   `Rowing` : horodatage local, durée écoulée/active, distance, calories,
   puissance/cadence moyennes et autres métriques en description. L’identifiant
-  externe Radrower sert à retrouver une activité après un envoi ambigu ; les
+  externe RadRower sert à retrouver une activité après un envoi ambigu ; les
   échecs distants ne suppriment pas la séance locale. Clé API saisie à la demande
   et gardée en mémoire seulement; Google et intervals.icu ont des états de
   synchronisation séparés. Les échantillons bruts restent locaux. Tests simulés :

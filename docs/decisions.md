@@ -166,7 +166,7 @@ conversation. Si un choix change, indiquer quelle décision le remplace.
   Flush a positive remainder at the end of each active stretch if it spans at
   least two samples. Distance client IDs are stable by record order and the
   record version is 11. The exercise session version is 4. Old records from
-  earlier exports are not deleted automatically, so remove old Radrower data
+  earlier exports are not deleted automatically, so remove old RadRower data
   before re-exporting to avoid duplicate distance.
 - Background export (2026-11-23): WorkManager queues one unique task per
   eligible workout, retries failures with backoff and continues independently
