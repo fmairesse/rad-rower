@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.tooling.preview.AndroidUiModes
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.radrower.core.bluetooth.ConnectionState
@@ -272,9 +273,19 @@ private fun RowerScreenIdlePreview() {
     }
 }
 
-@Preview(name = "Workout in progress", showSystemUi = true)
+@Preview(uiMode = AndroidUiModes.UI_MODE_NIGHT_YES)
 @Composable
-private fun RowerScreenActiveWorkoutPreview() {
+private fun RowerScreenPreviewDark() {
+    RowerScreenPreview()
+}
+@Composable
+@Preview(uiMode = AndroidUiModes.UI_MODE_NIGHT_UNDEFINED)
+private fun RowerScreenPreviewLight() {
+    RowerScreenPreview()
+}
+
+@Composable
+private fun RowerScreenPreview() {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
         while (true) {

@@ -20,9 +20,9 @@ private val DarkColorScheme =
         tertiary = SkyDark,
         onTertiary = OnSkyDark,
         background = BackgroundDark,
-        onBackground = OnSurfaceDark,
+        onBackground = CyanDark,
         surface = BackgroundDark,
-        onSurface = OnSurfaceDark,
+        onSurface = CyanDark,
         onSurfaceVariant = OnSurfaceVariantDark,
         surfaceContainerLowest = BackgroundDark,
         surfaceContainerLow = CardDark,
@@ -42,9 +42,9 @@ private val LightColorScheme =
         tertiary = SkyLight,
         onTertiary = Color.White,
         background = BackgroundLight,
-        onBackground = OnSurfaceLight,
+        onBackground = BlueLight,
         surface = BackgroundLight,
-        onSurface = OnSurfaceLight,
+        onSurface = BlueLight,
         onSurfaceVariant = OnSurfaceVariantLight,
         surfaceContainerLowest = CardLight,
         surfaceContainerLow = CardLight,
@@ -81,6 +81,7 @@ fun RadRowerTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,
+        shapes = Shapes,
         content = content,
     )
 }

@@ -16,3 +16,4 @@ internal fun formatMetric(
     }
     return value.toString()
 }
+

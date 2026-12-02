@@ -16,7 +16,7 @@ val OnSurfaceDark = Color(0xFFE6F1F7)
 val OnSurfaceVariantDark = Color(0xFF8FA3B3)
 
 // Light palette
-val BlueLight = Color(0xFF0B63E5)
+val BlueLight = Color(0xFF014AB7)
 val OrangeLight = Color(0xFFF57300)
 val SkyLight = Color(0xFF1E6FE0)
 val BackgroundLight = Color(0xFFF3F6FD)
