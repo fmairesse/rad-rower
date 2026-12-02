@@ -4,6 +4,7 @@ import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.RowerClient
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.data.Workout
+import io.radrower.core.data.WorkoutSummary
 import io.radrower.export.ExportViewModel
 import io.radrower.history.list.HistoryListViewModel
 import io.radrower.workout.RowerViewModel
@@ -14,9 +15,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -30,6 +33,7 @@ class ViewModelsTest {
     private val dispatcher = StandardTestDispatcher()
     private val rower = FakeRower()
     private val workouts = MutableStateFlow<List<Workout>>(emptyList())
+    private val summary = MutableStateFlow(WorkoutSummary(0, 0.0, 0.0, null))
     private val storageError = MutableStateFlow<String?>(null)
     private val exportEnabled = MutableStateFlow(true)
     private val store = ViewModelStore()
@@ -47,7 +51,7 @@ class ViewModelsTest {
         RowerViewModel { client }.also { store.put("rower", it) }
 
     private fun createHistoryViewModel(delete: suspend (String) -> Int = { 1 }) =
-        HistoryListViewModel(workouts, storageError, delete, dispatcher, { _, _ -> })
+        HistoryListViewModel(workouts, summary, storageError, delete, dispatcher, { _, _ -> })
             .also { store.put("history", it) }
 
     private fun createExportViewModel(
@@ -65,14 +69,15 @@ class ViewModelsTest {
         val rowerViewModel = createRowerViewModel()
         val historyViewModel = createHistoryViewModel()
         val exportViewModel = createExportViewModel()
-        assertNull(historyViewModel.workouts.value)
+        assertNull(historyViewModel.history.value.workouts)
+        val historyCollection = backgroundScope.launch { historyViewModel.history.collect {} }
         val workout = Workout("one", 1, 0, lastSampleAtEpochMs = 1, lastSampleOffsetS = 0, partial = false)
         workouts.value = listOf(workout)
         rower.state.value = RowerUiState(connection = ConnectionState.STREAMING)
         storageError.value = "Storage failed"
         advanceUntilIdle()
 
-        assertEquals(listOf(workout), historyViewModel.workouts.value)
+        assertEquals(listOf(workout), historyViewModel.history.value.workouts)
         assertEquals(ConnectionState.STREAMING, rowerViewModel.rowerState.value.connection)
         assertEquals("Storage failed", historyViewModel.storageError.value)
         assertEquals(rowerViewModel, store["rower"])
@@ -84,22 +89,61 @@ class ViewModelsTest {
         workouts.value = emptyList()
         exportViewModel.changeExportEnabled(false)
         advanceUntilIdle()
-        assertEquals(emptyList<Workout>(), historyViewModel.workouts.value)
+        assertEquals(emptyList<Workout>(), historyViewModel.history.value.workouts)
         assertEquals(false, exportViewModel.exportEnabled.value)
         store.clear()
+        historyCollection.cancel()
         assertEquals(0, rower.disconnects)
     }
 
     @Test fun exposesWorkoutReadErrors() = runTest(dispatcher) {
         val viewModel = HistoryListViewModel(
             workoutsSource = flow { throw IllegalStateException("disk error") },
+            summarySource = summary,
             storageError = storageError,
             deleteHistoryWorkout = { 1 },
         )
         store.put("history", viewModel)
+        backgroundScope.launch { viewModel.history.collect {} }
         advanceUntilIdle()
-        assertNull(viewModel.workouts.value)
-        assertEquals("Unable to read workouts: disk error", viewModel.readError.value)
+        assertNull(viewModel.history.value.workouts)
+        assertEquals("Unable to read workouts: disk error", viewModel.history.value.error)
+        assertEquals(summary.value, viewModel.summary.value)
+    }
+
+    @Test fun historyCollectionStartsStopsAndRestartsWithoutStaleData() = runTest(dispatcher) {
+        val viewModel = createHistoryViewModel()
+        advanceUntilIdle()
+        assertEquals(0, workouts.subscriptionCount.value)
+        val first = backgroundScope.launch { viewModel.history.collect {} }
+        runCurrent()
+        assertEquals(1, workouts.subscriptionCount.value)
+        assertEquals(emptyList<Workout>(), viewModel.history.value.workouts)
+        first.cancel()
+        runCurrent()
+        assertEquals(0, workouts.subscriptionCount.value)
+        assertNull(viewModel.history.value.workouts)
+        val workout = Workout("new", 1, 0, lastSampleAtEpochMs = 1, lastSampleOffsetS = 0, partial = false)
+        workouts.value = listOf(workout)
+        val second = backgroundScope.launch { viewModel.history.collect {} }
+        runCurrent()
+        assertEquals(listOf(workout), viewModel.history.value.workouts)
+        second.cancel()
+    }
+
+    @Test fun summaryFailureDoesNotPreventReadingHistory() = runTest(dispatcher) {
+        val viewModel = HistoryListViewModel(
+            workoutsSource = workouts,
+            summarySource = flow { throw IllegalStateException("summary failed") },
+            storageError = storageError,
+            deleteHistoryWorkout = { 1 },
+        )
+        store.put("history", viewModel)
+        backgroundScope.launch { viewModel.history.collect {} }
+        advanceUntilIdle()
+        assertEquals("Unable to read workout summary: summary failed", viewModel.summaryError.value)
+        assertNull(viewModel.summary.value)
+        assertEquals(emptyList<Workout>(), viewModel.history.value.workouts)
     }
 
     @Test fun deletionReportsFailuresAndClearsErrorOnSuccess() = runTest(dispatcher) {

@@ -4,8 +4,10 @@ import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.Reading
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.data.Workout
+import io.radrower.core.data.WorkoutSummary
 import io.radrower.ui.formatMetric
 import io.radrower.history.list.HistoryListScreen
+import io.radrower.history.list.HistoryReadState
 import io.radrower.home.HomeScreen
 import io.radrower.navigation.RadRowerScreens
 import android.os.SystemClock
@@ -34,6 +36,7 @@ import org.junit.Test
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class HistoryListScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -146,16 +149,7 @@ class HistoryListScreenTest {
                 permissionGranted = true,
                 bluetoothEnabled = true,
                 bluetoothAvailable = true,
-                workouts = listOf(
-                    workout("one"),
-                    workout("partial", 1_600_000_000_000).copy(
-                        status = "interrupted",
-                        partial = true,
-                        distanceM = 1_900.0,
-                        elapsedS = 123.0,
-                    ),
-                    workout("active").copy(status = "recording"),
-                ),
+                summary = WorkoutSummary(2, 3_134.0, 3_846.0, 1_600_000_000_000),
                 storageError = null,
                 onStartWorkout = {},
                 onHistory = {},
@@ -164,8 +158,36 @@ class HistoryListScreenTest {
 
         compose.onNodeWithText("3 km").assertIsDisplayed()
         compose.onNodeWithText("1 h 04 min").assertIsDisplayed()
-        compose.onNodeWithText("Workout history (2)").assertIsDisplayed()
+        compose.onNodeWithText("Workout history (2 completed)").assertIsDisplayed()
         compose.onNodeWithText("Bluetooth connected").assertIsDisplayed()
+    }
+
+    @Test fun homeDistinguishesLoadingEmptyAndSummaryErrors() {
+        var summary by mutableStateOf<WorkoutSummary?>(null)
+        var error by mutableStateOf<String?>(null)
+        compose.setContent {
+            HomeScreen(
+                state = RowerUiState(),
+                permissionGranted = true,
+                bluetoothEnabled = true,
+                bluetoothAvailable = true,
+                summary = summary,
+                storageError = error,
+                onStartWorkout = {},
+                onHistory = {},
+            )
+        }
+        compose.onNodeWithText("Loading workout history…").assertIsDisplayed()
+        compose.runOnIdle { error = "Unable to read workout summary" }
+        compose.onNodeWithText("Workout summary unavailable").assertIsDisplayed()
+        compose.onNodeWithText("Unable to read workout summary").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            error = null
+            summary = WorkoutSummary(0, 0.0, 0.0, null)
+        }
+        compose.onNodeWithText("No completed workouts yet").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("0 km").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Workout history (0 completed)").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun navigationAndSystemBackReturnToHome() {
@@ -180,16 +202,17 @@ class HistoryListScreenTest {
                 onRetry = {},
                 onToggle = {},
                 onStop = {},
-                workouts = listOf(workout("one")),
+                summary = WorkoutSummary(1, 1_234.0, 3_723.0, 1_700_000_000_000),
+                history = MutableStateFlow(HistoryReadState(workouts = listOf(workout("one")))),
                 storageError = null,
                 onDeleteWorkout = {},
             )
         }
-        compose.onNodeWithText("Workout history (1)").performClick()
+        compose.onNodeWithText("Workout history (1 completed)").performClick()
         compose.onNodeWithText("Workout history").assertIsDisplayed()
         compose.onNodeWithText("Back to home").performClick()
         compose.onNodeWithText("RADROWER").assertIsDisplayed()
-        compose.onNodeWithText("Workout history (1)").performClick()
+        compose.onNodeWithText("Workout history (1 completed)").performClick()
         compose.onNodeWithText("Workout history").assertIsDisplayed()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
@@ -220,7 +243,8 @@ class HistoryListScreenTest {
                 },
                 onToggle = { starts.incrementAndGet() },
                 onStop = {},
-                workouts = emptyList(),
+                summary = WorkoutSummary(0, 0.0, 0.0, null),
+                history = MutableStateFlow(HistoryReadState(workouts = emptyList())),
                 storageError = null,
                 onDeleteWorkout = {},
             )
@@ -267,7 +291,8 @@ class HistoryListScreenTest {
                 onRetry = {},
                 onToggle = { starts++ },
                 onStop = {},
-                workouts = emptyList(),
+                summary = WorkoutSummary(0, 0.0, 0.0, null),
+                history = MutableStateFlow(HistoryReadState(workouts = emptyList())),
                 storageError = null,
                 onDeleteWorkout = {},
             )

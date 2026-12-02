@@ -6,6 +6,7 @@ import io.radrower.core.data.Segment
 import io.radrower.core.data.Workout
 import io.radrower.core.data.WorkoutDao
 import io.radrower.core.data.WorkoutSample
+import io.radrower.core.data.WorkoutSummary
 import io.radrower.export.ExportSettings
 import io.radrower.export.ExportWorker
 import io.radrower.workout.WorkoutRecorder
@@ -19,7 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -56,6 +59,62 @@ class WorkoutPersistenceTest {
 
     private fun WorkoutRecorder.recordMetrics(vararg values: Pair<String, Any?>) {
         record(mapOf(*values, "resistanceLevel" to 1))
+    }
+
+    @Test fun summaryIncludesOnlyCompletedWorkoutsAndClampsNegativeMeasurements() = runBlocking {
+        val dao = database.workouts()
+        assertEquals(WorkoutSummary(0, 0.0, 0.0, null), dao.observeSummary().first())
+        val base = Workout(
+            "completed", 200, 0, lastSampleAtEpochMs = 200, lastSampleOffsetS = 0,
+            status = "completed", partial = false, distanceM = 999.5, elapsedS = 3_723.0,
+        )
+        dao.upsertWorkout(base)
+        dao.upsertWorkout(base.copy(
+            id = "partial", startedAtEpochMs = 100, partial = true,
+            distanceM = 0.5, elapsedS = 61.0,
+        ))
+        dao.upsertWorkout(base.copy(id = "recording", startedAtEpochMs = 1, status = "recording"))
+        dao.upsertWorkout(base.copy(id = "interrupted", startedAtEpochMs = 2, status = "interrupted"))
+        dao.upsertWorkout(base.copy(id = "negative", distanceM = -1.0, elapsedS = -1.0))
+        dao.upsertWorkout(base.copy(id = "null", distanceM = null, elapsedS = null))
+        val result = dao.observeSummary().first()
+        assertEquals(4, result.workoutCount)
+        assertEquals(1_000.0, result.distanceM, 0.0)
+        assertEquals(3_784.0, result.workoutDurationS, 0.0)
+        assertEquals(100L, result.firstWorkoutAtEpochMs)
+        dao.upsertWorkout(base.copy(id = "infinite", distanceM = Double.POSITIVE_INFINITY, elapsedS = Double.POSITIVE_INFINITY))
+        val infinite = dao.observeSummary().first()
+        assertEquals(Double.POSITIVE_INFINITY, infinite.distanceM, 0.0)
+        assertEquals(Double.POSITIVE_INFINITY, infinite.workoutDurationS, 0.0)
+    }
+
+    @Test fun summaryUpdatesWhenHistoryChanges() = runBlocking {
+        val dao = database.workouts()
+        val updates = Channel<WorkoutSummary>(Channel.UNLIMITED)
+        val job = launch { dao.observeSummary().collect { updates.send(it) } }
+        suspend fun awaitSummary(predicate: (WorkoutSummary) -> Boolean): WorkoutSummary =
+            withTimeout(10_000.milliseconds) {
+                while (true) {
+                    val value = updates.receive()
+                    if (predicate(value)) return@withTimeout value
+                }
+                error("unreachable")
+            }
+        try {
+            awaitSummary { it.workoutCount == 0 }
+            val workout = Workout(
+                "one", 100, 0, lastSampleAtEpochMs = 100, lastSampleOffsetS = 0,
+                status = "recording", partial = false, distanceM = 500.0, elapsedS = 90.0,
+            )
+            dao.upsertWorkout(workout)
+            dao.upsertWorkout(workout.copy(status = "completed"))
+            assertEquals(WorkoutSummary(1, 500.0, 90.0, 100), awaitSummary { it.workoutCount == 1 })
+            assertEquals(1, dao.deleteHistoryWorkout(workout.id))
+            assertEquals(WorkoutSummary(0, 0.0, 0.0, null), awaitSummary { it.workoutCount == 0 })
+        } finally {
+            job.cancel()
+            updates.close()
+        }
     }
 
     @Test fun savesWorkoutSamplesAndRecoversAfterReopening() = runBlocking {
@@ -575,6 +634,7 @@ class WorkoutPersistenceTest {
             override suspend fun insertSample(sample: WorkoutSample) = dao.insertSample(sample)
             override suspend fun upsertSegment(segment: Segment) = dao.upsertSegment(segment)
             override fun observeWorkouts() = dao.observeWorkouts()
+            override fun observeSummary() = dao.observeSummary()
             override suspend fun workouts() = dao.workouts()
             override suspend fun workout(id: String) = dao.workout(id)
             override suspend fun deleteWorkout(id: String) = dao.deleteWorkout(id)

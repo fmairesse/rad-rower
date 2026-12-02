@@ -8,13 +8,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.RowerUiState
-import io.radrower.core.data.Workout
+import io.radrower.core.data.WorkoutSummary
+import io.radrower.history.list.HistoryReadState
 import io.radrower.history.list.HistoryListScreen
 import io.radrower.home.HomeScreen
 import io.radrower.workout.RowerScreen
 import io.radrower.home.canAutomaticallyStartWorkout
+import kotlinx.coroutines.flow.StateFlow
 
 private enum class RadRowerScreen { HOME, WORKOUT, HISTORY }
 private enum class StartRequestStage { NONE, PERMISSION, BLUETOOTH, CONNECTING, WAITING_FOR_STATE }
@@ -30,8 +33,10 @@ internal fun RadRowerScreens(
     onRetry: () -> Unit,
     onToggle: () -> Unit,
     onStop: () -> Unit,
-    workouts: List<Workout>?,
+    summary: WorkoutSummary?,
+    history: StateFlow<HistoryReadState>,
     storageError: String?,
+    summaryError: String? = null,
     exportMessage: String? = null,
     exportEnabled: Boolean = true,
     onExportEnabledChange: (Boolean) -> Unit = {},
@@ -103,11 +108,14 @@ internal fun RadRowerScreens(
     }
 
     when (screen) {
-        RadRowerScreen.HISTORY -> HistoryListScreen(
-            workouts, storageError, { screen = historyReturnScreen },
-            exportMessage, exportEnabled, onExportEnabledChange, onDeleteWorkout, deleteError,
-            backLabel = if (historyReturnScreen == RadRowerScreen.HOME) "Back to home" else "Back to workout",
-        )
+        RadRowerScreen.HISTORY -> {
+            val historyState by history.collectAsStateWithLifecycle()
+            HistoryListScreen(
+                historyState.workouts, storageError ?: historyState.error, { screen = historyReturnScreen },
+                exportMessage, exportEnabled, onExportEnabledChange, onDeleteWorkout, deleteError,
+                backLabel = if (historyReturnScreen == RadRowerScreen.HOME) "Back to home" else "Back to workout",
+            )
+        }
         RadRowerScreen.WORKOUT -> RowerScreen(
             state, permissionGranted, bluetoothEnabled, bluetoothAvailable,
             onPermission, onEnableBluetooth, onRetry, onToggle, onStop,
@@ -118,8 +126,8 @@ internal fun RadRowerScreens(
             permissionGranted = permissionGranted,
             bluetoothEnabled = bluetoothEnabled,
             bluetoothAvailable = bluetoothAvailable,
-            workouts = workouts,
-            storageError = storageError,
+            summary = summary,
+            storageError = storageError ?: summaryError,
             onStartWorkout = {
                 when {
                     !bluetoothAvailable -> Unit

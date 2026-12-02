@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
-import io.radrower.core.data.Workout
+import io.radrower.core.data.WorkoutSummary
 import io.radrower.ui.theme.RadRowerTheme
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -37,31 +37,6 @@ import java.time.Period
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.time.Duration.Companion.minutes
-
-internal data class HomeSummary(
-    val workoutCount: Int,
-    val distanceKm: Long,
-    val workoutDurationS: Double,
-    val firstWorkoutAtEpochMs: Long?,
-)
-
-internal fun summarizeWorkouts(workouts: List<Workout>): HomeSummary {
-    val history = workouts.filter { it.status != "recording" }
-    val distanceM =
-        history.sumOf { workout ->
-            workout.distanceM?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-        }
-    val durationS =
-        history.sumOf { workout ->
-            workout.elapsedS?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-        }
-    return HomeSummary(
-        workoutCount = history.size,
-        distanceKm = (distanceM / 1_000.0).toLong(),
-        workoutDurationS = durationS,
-        firstWorkoutAtEpochMs = history.minOfOrNull { it.startedAtEpochMs },
-    )
-}
 
 internal fun canAutomaticallyStartWorkout(
     state: RowerUiState,
@@ -124,7 +99,7 @@ internal fun HomeScreen(
     permissionGranted: Boolean,
     bluetoothEnabled: Boolean,
     bluetoothAvailable: Boolean,
-    workouts: List<Workout>?,
+    summary: WorkoutSummary?,
     storageError: String?,
     onStartWorkout: () -> Unit,
     onHistory: () -> Unit,
@@ -136,7 +111,6 @@ internal fun HomeScreen(
             nowEpochMs = System.currentTimeMillis()
         }
     }
-    val summary = workouts?.let(::summarizeWorkouts)
     val connectionInProgress =
         state.connection != ConnectionState.DISCONNECTED &&
             state.connection != ConnectionState.STREAMING
@@ -163,14 +137,14 @@ internal fun HomeScreen(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Total distance", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    summary?.let { "${it.distanceKm} km" } ?: "— km",
+                    summary?.let { "${(it.distanceM / 1_000.0).toLong()} km" } ?: "— km",
                     style = MaterialTheme.typography.displayLarge,
                     modifier = Modifier.testTag("homeDistance"),
                 )
                 Text(
                     summary?.firstWorkoutAtEpochMs?.let { formatHistorySpan(it, nowEpochMs) }
                         ?: when {
-                            summary != null -> "No workouts yet"
+                            summary != null -> "No completed workouts yet"
                             storageError != null -> "Workout summary unavailable"
                             else -> "Loading workout history…"
                         },
@@ -186,7 +160,7 @@ internal fun HomeScreen(
                 )
             }
             OutlinedButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) {
-                Text("Workout history (${summary?.workoutCount?.toString() ?: "—"})")
+                Text("Workout history (${summary?.workoutCount?.toString() ?: "—"} completed)")
             }
             Button(
                 onClick = onStartWorkout,
@@ -226,20 +200,12 @@ private fun HomeScreenPreview() {
             permissionGranted = true,
             bluetoothEnabled = true,
             bluetoothAvailable = true,
-            workouts =
-                listOf(
-                    Workout(
-                        id = "preview-workout",
-                        startedAtEpochMs = nowEpochMs - 7L * 24 * 60 * 60 * 1_000,
-                        startedOffsetS = 0,
-                        lastSampleAtEpochMs = nowEpochMs,
-                        lastSampleOffsetS = 3_600,
-                        status = "completed",
-                        partial = false,
-                        distanceM = 12_500.0,
-                        elapsedS = 3_600.0,
-                    ),
-                ),
+            summary = WorkoutSummary(
+                workoutCount = 1,
+                distanceM = 12_500.0,
+                workoutDurationS = 3_600.0,
+                firstWorkoutAtEpochMs = nowEpochMs - 7L * 24 * 60 * 60 * 1_000,
+            ),
             storageError = null,
             onStartWorkout = {},
             onHistory = {},

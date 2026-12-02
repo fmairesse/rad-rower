@@ -1,6 +1,6 @@
 # Contexte du projet
 
-Dernière mise à jour : 2026-12-01.
+Dernière mise à jour : 2026-12-02.
 
 ## Objectif
 
@@ -9,6 +9,17 @@ Sport RL via Bluetooth LE. On explore d’abord le protocole sous Linux avec
 Python et Bleak (`bleak/`), avant de l’utiliser dans `android/`.
 
 ## Étape actuelle
+
+The Android home screen consumes a Room aggregate of completed workouts rather
+than the detailed workout list; partial completed workouts are included, and
+interrupted workouts remain visible in history but are excluded from totals.
+Negative distances and durations count as zero. The history list is observed
+only while its screen is active; summary and history read errors are independent.
+Local SQLite checks with
+synthetic data cover the aggregate's empty and mixed-value cases. Android
+instrumented tests were compiled but could not be run because device inspection
+was not authorized. Run the new `WorkoutPersistenceTest` and
+`HistoryListScreenTest` cases on an authorized isolated emulator when available.
 
 On 2026-11-30, `android/tools/backup-db.sh` exported the phone database to
 `android/radrower.sqlite` with user approval. SQLite integrity and foreign keys

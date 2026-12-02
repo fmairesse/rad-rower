@@ -9,10 +9,14 @@ after 12 seconds. If the initial attempt fails, use **Retry connection** to
 try again. After an explicit stop or failure, reopening the app does not start
 a new attempt automatically.
 
-The home screen summarizes distance and rower-reported workout time across all
-saved, non-recording sessions, including partial and interrupted workouts;
-unavailable measurements are omitted from totals. It shows the elapsed span
-since the oldest saved session and links to workout history. **Start workout**
+The home screen summarizes distance and rower-reported workout time across
+completed sessions, including partial ones; unavailable measurements are
+omitted and negative measurements count as zero. It shows the elapsed span
+since the oldest completed session and links to the full workout history,
+including interrupted sessions. The count on the history button is the number
+of completed sessions. Room calculates
+the totals without loading the detailed history, which is observed only while
+its screen is open and the app is active. **Start workout**
 requests Bluetooth permission or asks Android to turn Bluetooth on when needed,
 then starts or restarts the tracking service if disconnected. While connecting,
 the button is disabled and shows progress. Once connected, RadRower opens the
@@ -277,9 +281,10 @@ packages. These are packages in the single `:app` Gradle module.
 
 The dashboard and history observe three activity-scoped ViewModels:
 `RowerViewModel` forwards actions to the service, `HistoryListViewModel` observes
-saved workouts and storage errors, and `ExportViewModel` coordinates export
-settings. The activity handles permissions and the screen-on flag; it does not
-own the connection. `RadRowerDatabase` version 1 includes the current summary
+the workout summary and storage errors and loads detailed history on demand,
+and `ExportViewModel` coordinates export settings. The activity handles
+permissions and the screen-on flag; it does not own the connection.
+`RadRowerDatabase` version 1 includes the current summary
 and sample columns, including average heart rate, without historical migrations.
 Background service behavior and actual reconnection still require validation
 on a device with the rower.

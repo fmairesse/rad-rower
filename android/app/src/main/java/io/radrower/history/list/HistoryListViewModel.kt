@@ -7,19 +7,29 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.radrower.RadRowerApplication
 import io.radrower.core.data.Workout
+import io.radrower.core.data.WorkoutSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal data class HistoryReadState(
+    val workouts: List<Workout>? = null,
+    val error: String? = null,
+)
+
 internal class HistoryListViewModel(
     workoutsSource: Flow<List<Workout>>,
+    summarySource: Flow<WorkoutSummary>,
     val storageError: StateFlow<String?>,
     private val deleteHistoryWorkout: suspend (String) -> Int,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -27,18 +37,22 @@ internal class HistoryListViewModel(
         Log.e("HistoryListViewModel", message, error)
     },
 ) : ViewModel() {
-    private val mutableWorkouts = MutableStateFlow<List<Workout>?>(null)
-    val workouts = mutableWorkouts.asStateFlow()
-    private val mutableReadError = MutableStateFlow<String?>(null)
-    val readError = mutableReadError.asStateFlow()
+    val history = workoutsSource
+        .map { HistoryReadState(workouts = it) }
+        .catch { emit(HistoryReadState(error = "Unable to read workouts: ${it.message ?: "database error"}")) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 0, replayExpirationMillis = 0), HistoryReadState())
+    private val mutableSummary = MutableStateFlow<WorkoutSummary?>(null)
+    val summary = mutableSummary.asStateFlow()
+    private val mutableSummaryError = MutableStateFlow<String?>(null)
+    val summaryError = mutableSummaryError.asStateFlow()
     private val mutableDeleteError = MutableStateFlow<String?>(null)
     val deleteError = mutableDeleteError.asStateFlow()
 
     init {
         viewModelScope.launch {
-            workoutsSource
-                .catch { mutableReadError.value = "Unable to read workouts: ${it.message ?: "database error"}" }
-                .collect { mutableWorkouts.value = it }
+            summarySource
+                .catch { mutableSummaryError.value = "Unable to read workout summary: ${it.message ?: "database error"}" }
+                .collect { mutableSummary.value = it }
         }
     }
 
@@ -62,6 +76,7 @@ internal class HistoryListViewModel(
             initializer {
                 HistoryListViewModel(
                     workoutsSource = app.database.workouts().observeWorkouts(),
+                    summarySource = app.database.workouts().observeSummary(),
                     storageError = app.recorder.error,
                     deleteHistoryWorkout = app.database.workouts()::deleteHistoryWorkout,
                 )

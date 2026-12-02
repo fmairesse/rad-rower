@@ -45,6 +45,13 @@ internal data class Workout(
     @ColumnInfo(defaultValue = "1") val exported: Boolean = false,
 )
 
+internal data class WorkoutSummary(
+    val workoutCount: Int,
+    val distanceM: Double,
+    val workoutDurationS: Double,
+    val firstWorkoutAtEpochMs: Long?,
+)
+
 @Entity(
     tableName = "samples",
     primaryKeys = ["workoutId", "sequence"],
@@ -113,6 +120,15 @@ internal abstract class WorkoutDao {
 
     @Query("SELECT * FROM workouts ORDER BY startedAtEpochMs DESC")
     abstract fun observeWorkouts(): Flow<List<Workout>>
+
+    @Query("""
+        SELECT COUNT(*) AS workoutCount,
+            COALESCE(SUM(MAX(0, distanceM)), 0.0) AS distanceM,
+            COALESCE(SUM(MAX(0, elapsedS)), 0.0) AS workoutDurationS,
+            MIN(startedAtEpochMs) AS firstWorkoutAtEpochMs
+        FROM workouts WHERE status = 'completed'
+    """)
+    abstract fun observeSummary(): Flow<WorkoutSummary>
 
     @Query("SELECT * FROM workouts ORDER BY startedAtEpochMs DESC")
     abstract suspend fun workouts(): List<Workout>
