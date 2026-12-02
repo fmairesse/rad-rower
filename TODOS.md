@@ -1,8 +1,3 @@
-- Pourquoi json pour les samples @done
-- découper en segments et gérer les pauses
-- ne pas garder workout de moins d’1 minute + toast au stop
-- synchro auto vers Connect après arrêt d’un workout de plus de 1 minute
-- export .fit
-- bufferiser les écritures en base?
-- WorkManager ?
-- export intervals.icu depuis web
+# Future ideas
+
+The remaining unapproved ideas are in [`docs/agents/ideas.md`](docs/agents/ideas.md).
