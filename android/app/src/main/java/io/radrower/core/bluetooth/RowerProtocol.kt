@@ -62,48 +62,71 @@ internal object RowerProtocol {
     private fun ByteArray.startsWith(vararg prefix: Int) =
         size >= prefix.size && prefix.indices.all { u8(it) == prefix[it] }
 
-    private fun paceFields(paceSPer500M: Int): Map<String, Any?> = mapOf(
-        "paceSPer500M" to paceSPer500M.takeIf { it != 0 },
-        "speedKmh" to if (paceSPer500M != 0) 1800.0 / paceSPer500M else 0.0,
+    sealed interface Metrics
+
+    data class Telemetry(
+        val powerW: Int,
+        val distanceM: Int,
+        val resistanceLevel: Int?,
+        val details: TelemetryDetails?,
+    ) : Metrics
+
+    data class TelemetryDetails(
+        val heartRateBpm: Int,
+        val averageHeartRateBpm: Int,
+        val sessionState: Int,
+        val elapsedS: Int,
+        val caloriesKcal: Double,
+        val averageWatts: Int,
+        val paused: Int,
+        val caloriesPerHour: Int?,
     )
 
-    fun decodeMessage(body: ByteArray): Map<String, Any?>? {
+    data class UnavailableTelemetry(val includesHeartRate: Boolean) : Metrics
+
+    data class Pace(val paceSPer500M: Int?, val speedKmh: Double) : Metrics
+
+    data class Motion(
+        val strokesCount: Int,
+        val cadenceSpm: Int,
+        val averagePace: Int?,
+        val pace: Pace,
+    ) : Metrics
+
+    private fun paceFields(paceSPer500M: Int): Pace = Pace(
+        paceSPer500M = paceSPer500M.takeIf { it != 0 },
+        speedKmh = if (paceSPer500M != 0) 1800.0 / paceSPer500M else 0.0,
+    )
+
+    fun decodeMessage(body: ByteArray): Metrics? {
         if (body.size >= 4 && body.startsWith(1, 4, 2) &&
             body.u8(3) in listOf(0x2e, 0x30, 0x31) && body.size == body.u8(3) + 4
         ) {
             if ((10..17).all { body.u8(it) == 0xff }) {
-                return listOf(
-                    "powerW", "distanceM", "resistanceLevel", "sessionState", "elapsedS",
-                    "caloriesKcal", "averageWatts", "paused", "caloriesPerHour",
-                ).plus(
-                    if (body.u8(3) == 0x2e) {
-                        listOf("heartRateBpm", "averageHeartRateBpm")
-                    } else {
-                        emptyList()
-                    },
-                ).associateWith { null }
+                return UnavailableTelemetry(includesHeartRate = body.u8(3) == 0x2e)
             }
             val powerW = body.u16(10)
             val rawResistance = body.u8(9)
-            val values = mutableMapOf<String, Any?>(
-                "powerW" to powerW,
-                "distanceM" to body.u16(12),
-                "resistanceLevel" to if (rawResistance == 0) 1 else resistanceLevels[rawResistance],
+            return Telemetry(
+                powerW = powerW,
+                distanceM = body.u16(12),
+                resistanceLevel = if (rawResistance == 0) 1 else resistanceLevels[rawResistance],
+                details = if (body.u8(3) == 0x2e) {
+                    TelemetryDetails(
+                        heartRateBpm = body.u8(17),
+                        averageHeartRateBpm = body.u8(18),
+                        sessionState = body.u8(25),
+                        elapsedS = body.u16(21),
+                        caloriesKcal = body.u32(34) / 100000.0,
+                        averageWatts = body.u8(40),
+                        paused = body.u8(45),
+                        caloriesPerHour =
+                            if (powerW != 0) (3.2438 * powerW + 174.66).roundToInt() else null,
+                    )
+                } else {
+                    null
+                },
             )
-            if (body.u8(3) == 0x2e) {
-                values.putAll(mapOf(
-                    "heartRateBpm" to body.u8(17),
-                    "averageHeartRateBpm" to body.u8(18),
-                    "sessionState" to body.u8(25),
-                    "elapsedS" to body.u16(21),
-                    "caloriesKcal" to body.u32(34) / 100000.0,
-                    "averageWatts" to body.u8(40),
-                    "paused" to body.u8(45),
-                    "caloriesPerHour" to
-                        if (powerW != 0) (3.2438 * powerW + 174.66).roundToInt() else null,
-                ))
-            }
-            return values
         }
         if (body.size == 33 && body.startsWith(1, 4, 2, 0x1d, 0x14, 0x1d, 2, 2)) {
             return paceFields(body.u16(27))
@@ -111,15 +134,16 @@ internal object RowerProtocol {
         return null
     }
 
-    fun decodeMotionFrame(frame: ByteArray): Map<String, Any?>? {
+    fun decodeMotionFrame(frame: ByteArray): Motion? {
         if (frame.size != 20 || !frame.startsWith(0xff, 0x11) ||
             (2..9).any { frame.u8(it) != 0 }
         ) return null
-        return mapOf(
-            "strokesCount" to frame.u16(10),
-            "cadenceSpm" to frame.u8(12),
-            "averagePace" to frame.u16(15).takeIf { it != 0 },
-        ) + paceFields(frame.u16(13))
+        return Motion(
+            strokesCount = frame.u16(10),
+            cadenceSpm = frame.u8(12),
+            averagePace = frame.u16(15).takeIf { it != 0 },
+            pace = paceFields(frame.u16(13)),
+        )
     }
 
     class MessageAssembler {

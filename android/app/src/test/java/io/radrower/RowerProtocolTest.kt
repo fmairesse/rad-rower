@@ -1,6 +1,7 @@
 package io.radrower
 
 import io.radrower.core.bluetooth.RowerProtocol
+import io.radrower.core.bluetooth.rowerMetricsValues
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -60,18 +61,28 @@ class RowerProtocolTest {
         frames.dropLast(1).forEach { assertNull(assembler.feed(it)) }
         val result = requireNotNull(assembler.feed(frames.last()))
         assertTrue(result.checksumOk)
-        val metrics = requireNotNull(RowerProtocol.decodeMessage(result.body))
-        assertEquals(300, metrics["powerW"])
-        assertEquals(1234, metrics["distanceM"])
-        assertEquals(24, metrics["resistanceLevel"])
-        assertEquals(3, metrics["sessionState"])
-        assertEquals(132, metrics["heartRateBpm"])
-        assertEquals(121, metrics["averageHeartRateBpm"])
-        assertEquals(300, metrics["elapsedS"])
-        assertEquals(1.0, metrics["caloriesKcal"])
-        assertEquals(85, metrics["averageWatts"])
-        assertEquals(12, metrics["paused"])
-        assertEquals(1148, metrics["caloriesPerHour"])
+        val metrics = RowerProtocol.decodeMessage(result.body) as RowerProtocol.Telemetry
+        assertEquals(300, metrics.powerW)
+        assertEquals(1234, metrics.distanceM)
+        assertEquals(24, metrics.resistanceLevel)
+        val details = requireNotNull(metrics.details)
+        assertEquals(3, details.sessionState)
+        assertEquals(132, details.heartRateBpm)
+        assertEquals(121, details.averageHeartRateBpm)
+        assertEquals(300, details.elapsedS)
+        assertEquals(1.0, details.caloriesKcal, 0.0)
+        assertEquals(85, details.averageWatts)
+        assertEquals(12, details.paused)
+        assertEquals(1148, details.caloriesPerHour)
+        assertEquals(
+            mapOf(
+                "powerW" to 300, "distanceM" to 1234, "resistanceLevel" to 24,
+                "sessionState" to 3, "heartRateBpm" to 132, "averageHeartRateBpm" to 121,
+                "elapsedS" to 300, "caloriesKcal" to 1.0, "averageWatts" to 85,
+                "paused" to 12, "caloriesPerHour" to 1148,
+            ),
+            rowerMetricsValues(metrics),
+        )
     }
 
     @Test fun rejectsCorruptAndOutOfOrderFramesAndRecovers() {
@@ -100,24 +111,78 @@ class RowerProtocolTest {
                 this[14] = 1
             }
         val values = requireNotNull(RowerProtocol.decodeMotionFrame(motion))
-        assertEquals(293, values["strokesCount"])
-        assertEquals(24, values["cadenceSpm"])
-        assertEquals(275, values["paceSPer500M"])
-        assertEquals(1800.0 / 275, values["speedKmh"])
-        assertNull(values["averagePace"])
+        assertEquals(293, values.strokesCount)
+        assertEquals(24, values.cadenceSpm)
+        assertEquals(275, values.pace.paceSPer500M)
+        assertEquals(1800.0 / 275, values.pace.speedKmh, 0.0)
+        assertNull(values.averagePace)
+        assertEquals(
+            mapOf("strokesCount" to 293, "cadenceSpm" to 24, "averagePace" to null,
+                "paceSPer500M" to 275, "speedKmh" to 1800.0 / 275),
+            rowerMetricsValues(values),
+        )
         val body = telemetry()
         body[9] = 0xff.toByte()
-        assertNull(requireNotNull(RowerProtocol.decodeMessage(body))["resistanceLevel"])
+        assertNull((RowerProtocol.decodeMessage(body) as RowerProtocol.Telemetry).resistanceLevel)
         body[9] = 0
-        assertEquals(1, requireNotNull(RowerProtocol.decodeMessage(body))["resistanceLevel"])
+        assertEquals(1, (RowerProtocol.decodeMessage(body) as RowerProtocol.Telemetry).resistanceLevel)
         body.fill(0xff.toByte(), 10, 18)
-        val unavailable = requireNotNull(RowerProtocol.decodeMessage(body))
-        assertNull(unavailable["powerW"])
-        assertNull(unavailable["resistanceLevel"])
-        assertNull(unavailable["averageWatts"])
-        assertNull(unavailable["averageHeartRateBpm"])
-        assertNull(unavailable["paused"])
-        assertNull(unavailable["caloriesPerHour"])
+        val unavailable = RowerProtocol.decodeMessage(body) as RowerProtocol.UnavailableTelemetry
+        assertTrue(unavailable.includesHeartRate)
+        assertEquals(
+            listOf(
+                "powerW", "distanceM", "resistanceLevel", "sessionState", "elapsedS",
+                "caloriesKcal", "averageWatts", "paused", "caloriesPerHour",
+                "heartRateBpm", "averageHeartRateBpm",
+            ).associateWith { null },
+            rowerMetricsValues(unavailable),
+        )
+    }
+
+    @Test fun shortTelemetryPreservesPresentAndUnavailableFields() {
+        for (length in listOf(0x30, 0x31)) {
+            val body = telemetry().copyOf(length + 4)
+            body[3] = length.toByte()
+            val telemetry = RowerProtocol.decodeMessage(body) as RowerProtocol.Telemetry
+            assertNull(telemetry.details)
+            assertEquals(
+                mapOf("powerW" to 300, "distanceM" to 1234, "resistanceLevel" to 24),
+                rowerMetricsValues(telemetry),
+            )
+            body.fill(0xff.toByte(), 10, 18)
+            val unavailable = RowerProtocol.decodeMessage(body) as RowerProtocol.UnavailableTelemetry
+            assertFalse(unavailable.includesHeartRate)
+            assertEquals(
+                listOf(
+                    "powerW", "distanceM", "resistanceLevel", "sessionState", "elapsedS",
+                    "caloriesKcal", "averageWatts", "paused", "caloriesPerHour",
+                ).associateWith { null },
+                rowerMetricsValues(unavailable),
+            )
+        }
+    }
+
+    @Test fun paceAndZeroPowerRetainNullAndZeroValues() {
+        val body = ByteArray(33)
+        intArrayOf(1, 4, 2, 0x1d, 0x14, 0x1d, 2, 2).forEachIndexed { index, value ->
+            body[index] = value.toByte()
+        }
+        val zeroPace = RowerProtocol.decodeMessage(body) as RowerProtocol.Pace
+        assertEquals(mapOf("paceSPer500M" to null, "speedKmh" to 0.0), rowerMetricsValues(zeroPace))
+        body[27] = 0x13
+        body[28] = 1
+        val pace = RowerProtocol.decodeMessage(body) as RowerProtocol.Pace
+        assertEquals(mapOf("paceSPer500M" to 275, "speedKmh" to 1800.0 / 275), rowerMetricsValues(pace))
+
+        val noPower = telemetry().apply { this[10] = 0; this[11] = 0 }
+        val telemetry = RowerProtocol.decodeMessage(noPower) as RowerProtocol.Telemetry
+        assertNull(requireNotNull(telemetry.details).caloriesPerHour)
+        assertTrue("caloriesPerHour" in rowerMetricsValues(telemetry))
+        assertNull(rowerMetricsValues(telemetry)["caloriesPerHour"])
+
+        assertNull(RowerProtocol.decodeMessage(ByteArray(50)))
+        assertNull(RowerProtocol.decodeMessage(body.copyOf(32)))
+        assertNull(RowerProtocol.decodeMotionFrame(ByteArray(20)))
     }
 
     @Test fun commandsHaveExpectedFrameCounts() {

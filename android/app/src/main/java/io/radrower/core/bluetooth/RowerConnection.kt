@@ -50,6 +50,44 @@ internal data class NormalizedRowerMetrics(
     val resistanceLevel: Int,
 )
 
+internal fun rowerMetricsValues(metrics: RowerProtocol.Metrics): Map<String, Any?> =
+    when (metrics) {
+        is RowerProtocol.Telemetry -> buildMap {
+            put("powerW", metrics.powerW)
+            put("distanceM", metrics.distanceM)
+            put("resistanceLevel", metrics.resistanceLevel)
+            metrics.details?.let { details ->
+                put("heartRateBpm", details.heartRateBpm)
+                put("averageHeartRateBpm", details.averageHeartRateBpm)
+                put("sessionState", details.sessionState)
+                put("elapsedS", details.elapsedS)
+                put("caloriesKcal", details.caloriesKcal)
+                put("averageWatts", details.averageWatts)
+                put("paused", details.paused)
+                put("caloriesPerHour", details.caloriesPerHour)
+            }
+        }
+        is RowerProtocol.UnavailableTelemetry -> buildMap {
+            listOf(
+                "powerW", "distanceM", "resistanceLevel", "sessionState", "elapsedS",
+                "caloriesKcal", "averageWatts", "paused", "caloriesPerHour",
+            ).forEach { put(it, null) }
+            if (metrics.includesHeartRate) {
+                put("heartRateBpm", null)
+                put("averageHeartRateBpm", null)
+            }
+        }
+        is RowerProtocol.Pace -> mapOf(
+            "paceSPer500M" to metrics.paceSPer500M,
+            "speedKmh" to metrics.speedKmh,
+        )
+        is RowerProtocol.Motion -> mapOf(
+            "strokesCount" to metrics.strokesCount,
+            "cadenceSpm" to metrics.cadenceSpm,
+            "averagePace" to metrics.averagePace,
+        ) + rowerMetricsValues(metrics.pace)
+    }
+
 internal fun normalizeRowerMetrics(
     values: Map<String, Any?>,
     previousResistanceLevel: Int,
@@ -370,8 +408,8 @@ internal class RowerConnection(
             }
         }
 
-        private fun updateMetrics(values: Map<String, Any?>) {
-            val normalized = normalizeRowerMetrics(values, resistanceLevel)
+        private fun updateMetrics(metrics: RowerProtocol.Metrics) {
+            val normalized = normalizeRowerMetrics(rowerMetricsValues(metrics), resistanceLevel)
             resistanceLevel = normalized.resistanceLevel
             onMetrics(normalized.values)
             val now = SystemClock.elapsedRealtime()
