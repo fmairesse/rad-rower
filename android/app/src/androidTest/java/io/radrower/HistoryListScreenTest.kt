@@ -31,10 +31,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
+import java.time.Instant
 import java.text.DateFormat
 import java.util.Date
+import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -46,12 +49,9 @@ class HistoryListScreenTest {
         timestamp: Long = 1_700_000_000_000,
     ) = Workout(
         id = id,
-        startedAtEpochMs = timestamp,
-        startedOffsetS = 0,
-        endedAtEpochMs = timestamp + 3_723_000,
-        endedOffsetS = 0,
-        lastSampleAtEpochMs = timestamp,
-        lastSampleOffsetS = 0,
+        startedAt = Instant.ofEpochMilli(timestamp),
+        endedAt = Instant.ofEpochMilli(timestamp + 3_723_000),
+        lastSampleAt = Instant.ofEpochMilli(timestamp),
         status = "completed",
         partial = false,
         elapsedS = 3723.0,
@@ -80,7 +80,7 @@ class HistoryListScreenTest {
         val date =
             DateFormat
                 .getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                .format(Date(1_700_000_000_000))
+                .format(Date.from(Instant.ofEpochMilli(1_700_000_000_000)))
         compose.onNodeWithText(date).assertExists()
         compose.onNodeWithText("Duration: 1:02:03").assertIsDisplayed()
         compose.onNodeWithText("Distance: ${formatMetric("distanceM", 1234.0)} m").assertIsDisplayed()
@@ -96,10 +96,37 @@ class HistoryListScreenTest {
         val oldest =
             DateFormat
                 .getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                .format(Date(workouts.last().startedAtEpochMs))
+                .format(Date.from(workouts.last().startedAt))
         compose.setContent { HistoryListScreen(workouts, null, {}, onDeleteWorkout = {}) }
         compose.onNodeWithTag("workoutHistory").performScrollToNode(hasText(oldest))
         compose.onNodeWithText(oldest).assertIsDisplayed()
+    }
+
+    @Test fun historyDisplaysWorkoutTimeInTheLocalTimeZone() {
+        val previousTimeZone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("GMT+02:00"))
+            val instant = Instant.parse("2023-11-14T23:30:00Z")
+            compose.setContent {
+                HistoryListScreen(
+                    listOf(workout("local").copy(startedAt = instant)),
+                    null,
+                    {},
+                    onDeleteWorkout = {},
+                )
+            }
+
+            val localDate = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                .format(Date.from(instant))
+            val utcDate = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.format(Date.from(instant))
+            assertNotEquals(localDate, utcDate)
+            compose.onNodeWithText(localDate).assertIsDisplayed()
+            compose.onNodeWithText(utcDate).assertDoesNotExist()
+        } finally {
+            TimeZone.setDefault(previousTimeZone)
+        }
     }
 
     @Test fun showsExportStatusWithoutExportButton() {
@@ -149,7 +176,7 @@ class HistoryListScreenTest {
                 permissionGranted = true,
                 bluetoothEnabled = true,
                 bluetoothAvailable = true,
-                summary = WorkoutSummary(2, 3_134.0, 3_846.0, 1_600_000_000_000),
+                summary = WorkoutSummary(2, 3_134.0, 3_846.0, Instant.ofEpochMilli(1_600_000_000_000)),
                 storageError = null,
                 onStartWorkout = {},
                 onHistory = {},
@@ -202,7 +229,7 @@ class HistoryListScreenTest {
                 onRetry = {},
                 onToggle = {},
                 onStop = {},
-                summary = WorkoutSummary(1, 1_234.0, 3_723.0, 1_700_000_000_000),
+                summary = WorkoutSummary(1, 1_234.0, 3_723.0, Instant.ofEpochMilli(1_700_000_000_000)),
                 history = MutableStateFlow(HistoryReadState(workouts = listOf(workout("one")))),
                 storageError = null,
                 onDeleteWorkout = {},

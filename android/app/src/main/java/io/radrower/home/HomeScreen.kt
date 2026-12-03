@@ -57,10 +57,9 @@ internal fun canAutomaticallyStartWorkout(
             !state.workoutActive &&
             state.sessionState(nowElapsedMs) == SessionState.IDLE
 
-private fun formatFirstWorkoutDate(startedAtEpochMs: Long): String {
+private fun formatFirstWorkoutDate(startedAt: Instant): String {
     val zone = ZoneId.systemDefault()
-    return Instant
-        .ofEpochMilli(startedAtEpochMs)
+    return startedAt
         .atZone(zone)
         .toLocalDate()
         .toString()
@@ -151,7 +150,7 @@ internal fun HomeScreen(
                 .padding(horizontal = 24.dp, vertical = 20.dp)) {
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    summary?.firstWorkoutAtEpochMs?.let { "Since ${formatFirstWorkoutDate(it)}" }
+                    summary?.firstWorkoutAt?.let { "Since ${formatFirstWorkoutDate(it)}" }
                         ?: when {
                             summary != null -> "No completed workouts yet"
                             storageError != null -> "Workout summary unavailable"
@@ -281,7 +280,7 @@ private fun HomeScreenPreview() {
                     workoutCount = 1,
                     distanceM = 12_500.0,
                     workoutDurationS = 3_600.0,
-                    firstWorkoutAtEpochMs = nowEpochMs - 7L * 24 * 60 * 60 * 1_000,
+                    firstWorkoutAt = Instant.ofEpochMilli(nowEpochMs - 7L * 24 * 60 * 60 * 1_000),
                 ),
             storageError = null,
             onStartWorkout = {},

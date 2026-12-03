@@ -99,17 +99,11 @@ def read_workouts(path: Path) -> list[dict[str, SqlValue]]:
             pace = 500 * duration / distance
             if not math.isfinite(speed) or not math.isfinite(pace):
                 raise ValueError(f"Line {line}, Distance/Moving Time: derived values are out of range")
-            start_offset = start.utcoffset()
-            end_offset = end.utcoffset()
-            assert start_offset is not None and end_offset is not None
             workouts.append({
                 "id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"https://intervals.icu/activities/{source_id}")),
                 "startedAtEpochMs": round(start.timestamp() * 1000),
-                "startedOffsetS": int(start_offset.total_seconds()),
                 "endedAtEpochMs": round(end.timestamp() * 1000),
-                "endedOffsetS": int(end_offset.total_seconds()),
                 "lastSampleAtEpochMs": round(end.timestamp() * 1000),
-                "lastSampleOffsetS": int(end_offset.total_seconds()),
                 "status": "completed",
                 "partial": 0,
                 "sampleCount": 0,

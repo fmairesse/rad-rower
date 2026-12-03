@@ -47,8 +47,8 @@ internal object HealthConnectExport {
     fun isEligible(workout: Workout): Boolean =
         workout.status == "completed" &&
             !workout.partial &&
-            workout.endedAtEpochMs != null &&
-            workout.endedAtEpochMs > workout.startedAtEpochMs
+            workout.endedAt != null &&
+            workout.endedAt > workout.startedAt
 
     fun permissionsFor(workout: Workout, samples: List<WorkoutSample> = emptyList()): Set<String> = buildSet {
         add(HealthPermission.getWritePermission(ExerciseSessionRecord::class))
@@ -77,17 +77,15 @@ internal object HealthConnectExport {
         require(isEligible(workout)) {
             "Only completed, non-partial workouts with a valid time range can be exported."
         }
-        val start = Instant.ofEpochMilli(workout.startedAtEpochMs)
-        val end = Instant.ofEpochMilli(requireNotNull(workout.endedAtEpochMs))
-        val startOffset = ZoneOffset.ofTotalSeconds(workout.startedOffsetS)
-        val endOffset = ZoneOffset.ofTotalSeconds(
-            workout.endedOffsetS ?: workout.lastSampleOffsetS,
-        )
+        val start = workout.startedAt
+        val end = requireNotNull(workout.endedAt)
+        val startOffset = ZoneOffset.UTC
+        val endOffset = ZoneOffset.UTC
         val sessionId = "radrower:${workout.id}:exercise"
         val exerciseSegments = segments.mapNotNull { segment ->
             require(segment.workoutId == workout.id) { "Segment belongs to another workout." }
-            val segmentEnd = requireNotNull(segment.endedAtEpochMs) { "Workout segment is not closed." }
-            require(segment.startedAtEpochMs in workout.startedAtEpochMs..segmentEnd && segmentEnd <= workout.endedAtEpochMs) {
+            val segmentEnd = requireNotNull(segment.endedAt) { "Workout segment is not closed." }
+            require(segment.startedAt in workout.startedAt..segmentEnd && segmentEnd <= workout.endedAt) {
                 "Workout segment has an invalid time range."
             }
             val type = when (segment.type) {
@@ -95,9 +93,9 @@ internal object HealthConnectExport {
                 "pause" -> ExerciseSegment.EXERCISE_SEGMENT_TYPE_PAUSE
                 else -> error("Unsupported workout segment type: ${segment.type}")
             }
-            if (segment.startedAtEpochMs == segmentEnd) null else ExerciseSegment(
-                startTime = Instant.ofEpochMilli(segment.startedAtEpochMs),
-                endTime = Instant.ofEpochMilli(segmentEnd),
+            if (segment.startedAt == segmentEnd) null else ExerciseSegment(
+                startTime = segment.startedAt,
+                endTime = segmentEnd,
                 segmentType = type,
             )
         }
@@ -115,10 +113,10 @@ internal object HealthConnectExport {
         )
         distanceIntervals(workout, samples).forEachIndexed { index, interval ->
             records += DistanceRecord(
-                startTime = Instant.ofEpochMilli(interval.start.timestamp),
-                startZoneOffset = ZoneOffset.ofTotalSeconds(interval.start.offsetSeconds),
-                endTime = Instant.ofEpochMilli(interval.end.timestamp),
-                endZoneOffset = ZoneOffset.ofTotalSeconds(interval.end.offsetSeconds),
+                startTime = interval.start.timestamp,
+                startZoneOffset = ZoneOffset.UTC,
+                endTime = interval.end.timestamp,
+                endZoneOffset = ZoneOffset.UTC,
                 distance = interval.meters.meters,
                 metadata = metadata(
                     if (index == 0) "radrower:${workout.id}:distance"
@@ -137,8 +135,8 @@ internal object HealthConnectExport {
                 metadata = metadata("radrower:${workout.id}:active-calories"),
             )
         }
-        val powerSamples = activeMetricSamples(workout, samples) { it.powerW }.map { (timestampEpochMs, powerW) ->
-            PowerRecord.Sample(Instant.ofEpochMilli(timestampEpochMs), powerW.watts)
+        val powerSamples = activeMetricSamples(workout, samples) { it.powerW }.map { (timestamp, powerW) ->
+            PowerRecord.Sample(timestamp, powerW.watts)
         }
         if (powerSamples.isNotEmpty()) {
             records += PowerRecord(
@@ -150,8 +148,8 @@ internal object HealthConnectExport {
                 metadata = metadata("radrower:${workout.id}:power"),
             )
         }
-        val heartRateSamples = heartRateSamples(workout, samples).map { (timestampEpochMs, bpm) ->
-            HeartRateRecord.Sample(Instant.ofEpochMilli(timestampEpochMs), bpm)
+        val heartRateSamples = heartRateSamples(workout, samples).map { (timestamp, bpm) ->
+            HeartRateRecord.Sample(timestamp, bpm)
         }
         if (heartRateSamples.isNotEmpty()) {
             records += HeartRateRecord(
@@ -163,8 +161,8 @@ internal object HealthConnectExport {
                 metadata = metadata("radrower:${workout.id}:heart-rate"),
             )
         }
-        val speedSamples = activeMetricSamples(workout, samples) { it.speedKmh }.map { (timestampEpochMs, speedKmh) ->
-            SpeedRecord.Sample(Instant.ofEpochMilli(timestampEpochMs), (speedKmh / 3.6).metersPerSecond)
+        val speedSamples = activeMetricSamples(workout, samples) { it.speedKmh }.map { (timestamp, speedKmh) ->
+            SpeedRecord.Sample(timestamp, (speedKmh / 3.6).metersPerSecond)
         }
         if (speedSamples.isNotEmpty()) {
             records += SpeedRecord(
@@ -180,7 +178,7 @@ internal object HealthConnectExport {
     }
 
     // Health Connect only accepts 1..300 bpm.
-    private fun heartRateSamples(workout: Workout, samples: List<WorkoutSample>): Map<Long, Long> =
+    private fun heartRateSamples(workout: Workout, samples: List<WorkoutSample>): Map<Instant, Long> =
         activeMetricSamples(workout, samples) { it.heartBeatBpm?.toDouble() }
             .mapValues { it.value.toLong() }
             .filterValues { it in 1..300 }
@@ -204,22 +202,22 @@ internal object HealthConnectExport {
         }
     }
 
-    private data class DistancePoint(val timestamp: Long, val offsetSeconds: Int, val meters: Double)
+    private data class DistancePoint(val timestamp: Instant, val meters: Double)
 
     private data class DistanceInterval(val start: DistancePoint, val end: DistancePoint, val meters: Double)
 
     private fun distanceIntervals(workout: Workout, samples: List<WorkoutSample>): List<DistanceInterval> {
-        val endAt = workout.endedAtEpochMs ?: return emptyList()
+        val endAt = workout.endedAt ?: return emptyList()
         var sessionState: Int?
         val stretches = mutableListOf<MutableList<DistancePoint>>()
         var current: MutableList<DistancePoint>? = null
         for (sample in samples.sortedBy { it.sequence }) {
-            val (workoutId, _, timestampEpochMs, offsetS, sessionState1, _, distanceM) = sample
+            val (workoutId, _, timestamp, sessionState1, _, distanceM) = sample
             sessionState = sessionState1
             if (sessionState != SessionState.IN_PROGRESS.code) current = null
             if (sessionState != SessionState.IN_PROGRESS.code ||
                 workoutId != workout.id ||
-                timestampEpochMs !in workout.startedAtEpochMs..endAt
+                timestamp !in workout.startedAt..endAt
             ) continue
             val distance = distanceM?.takeIf { it.isFinite() && it >= 0 } ?: continue
             val points = current ?: mutableListOf<DistancePoint>().also {
@@ -227,8 +225,8 @@ internal object HealthConnectExport {
                 current = it
             }
             val last = points.lastOrNull()
-            if (last == null || (distance >= last.meters && timestampEpochMs > last.timestamp)) {
-                points += DistancePoint(timestampEpochMs, offsetS, distance)
+            if (last == null || (distance >= last.meters && timestamp > last.timestamp)) {
+                points += DistancePoint(timestamp, distance)
             }
         }
         return stretches.flatMapIndexed { index, points ->
@@ -276,18 +274,18 @@ internal object HealthConnectExport {
         workout: Workout,
         samples: List<WorkoutSample>,
         metric: (WorkoutSample) -> Double?,
-    ): Map<Long, Double> {
-        val startAtEpochMs = workout.startedAtEpochMs
-        val endAtEpochMs = workout.endedAtEpochMs ?: return emptyMap()
-        val activeSamples = sortedMapOf<Long, Double>()
+    ): Map<Instant, Double> {
+        val startAt = workout.startedAt
+        val endAt = workout.endedAt ?: return emptyMap()
+        val activeSamples = sortedMapOf<Instant, Double>()
         for (sample in samples.sortedBy { it.sequence }) {
             if (sample.workoutId != workout.id ||
                 sample.sessionState != SessionState.IN_PROGRESS.code ||
-                sample.timestampEpochMs !in startAtEpochMs..endAtEpochMs
+                sample.timestamp !in startAt..endAt
             ) continue
             val value = metric(sample) ?: continue
             if (value.isFinite() && value >= 0) {
-                activeSamples[sample.timestampEpochMs] = value
+                activeSamples[sample.timestamp] = value
             }
         }
         return activeSamples

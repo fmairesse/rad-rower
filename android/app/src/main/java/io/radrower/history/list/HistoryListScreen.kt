@@ -54,7 +54,7 @@ internal fun HistoryListScreen(
     val selectedWorkout = history?.find { it.id == selectedWorkoutId }
     if (selectedWorkout != null) {
         val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-            .format(Date(selectedWorkout.startedAtEpochMs))
+            .format(Date.from(selectedWorkout.startedAt))
         AlertDialog(
             onDismissRequest = { selectedWorkoutId = null },
             title = { Text("Delete workout?") },
@@ -116,7 +116,7 @@ internal fun HistoryListScreen(
 @Composable
 private fun WorkoutHistoryItem(workout: Workout, onDelete: () -> Unit) {
     val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-        .format(Date(workout.startedAtEpochMs))
+        .format(Date.from(workout.startedAt))
     val status = when (workout.status) {
         "recording" -> "In progress"
         "completed" -> "Completed"

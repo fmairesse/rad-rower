@@ -12,26 +12,30 @@ import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.PowerRecord
 import androidx.health.connect.client.records.SpeedRecord
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.text.DateFormat
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Date
+import java.util.TimeZone
 
 class HealthConnectExportTest {
     private val start = 1_700_000_000_000L
 
     private fun workout(distanceM: Double? = 1_234.0) = Workout(
         id = "workout",
-        startedAtEpochMs = start,
-        startedOffsetS = 0,
-        endedAtEpochMs = start + 10_000,
-        lastSampleAtEpochMs = start + 10_000,
-        lastSampleOffsetS = 0,
+        startedAt = instant(0),
+        endedAt = instant(10_000),
+        lastSampleAt = instant(10_000),
         status = "completed",
         partial = false,
         distanceM = distanceM,
         caloriesKcal = 12.5,
     )
+
+    private fun instant(elapsedMs: Long) = Instant.ofEpochMilli(start + elapsedMs)
 
     private fun sample(
         sequence: Int,
@@ -45,8 +49,7 @@ class HealthConnectExportTest {
     ) = WorkoutSample(
         workoutId = id,
         sequence = sequence,
-        timestampEpochMs = start + elapsedMs,
-        offsetS = 0,
+        timestamp = instant(elapsedMs),
         sessionState = sessionState,
         powerW = powerW,
         resistanceLevel = 1,
@@ -72,17 +75,26 @@ class HealthConnectExportTest {
         assertEquals(Instant.ofEpochMilli(start), session.startTime)
         assertEquals(Instant.ofEpochMilli(start + 10_000), session.endTime)
         assertEquals(ZoneOffset.UTC, session.startZoneOffset)
+        assertEquals(ZoneOffset.UTC, session.endZoneOffset)
         assertEquals("radrower:workout:exercise", session.metadata.clientRecordId)
         assertEquals(4L, session.metadata.clientRecordVersion)
         assertTrue(session.laps.isEmpty())
 
         val activeCalories = records.filterIsInstance<ActiveCaloriesBurnedRecord>().single()
         assertEquals(12.5, activeCalories.energy.inKilocalories, 0.0)
+        assertEquals(ZoneOffset.UTC, activeCalories.startZoneOffset)
+        assertEquals(ZoneOffset.UTC, activeCalories.endZoneOffset)
         assertEquals("radrower:workout:active-calories", activeCalories.metadata.clientRecordId)
 
         val power = records.filterIsInstance<PowerRecord>().single()
         val heartRate = records.filterIsInstance<HeartRateRecord>().single()
         val speed = records.filterIsInstance<SpeedRecord>().single()
+        assertEquals(ZoneOffset.UTC, power.startZoneOffset)
+        assertEquals(ZoneOffset.UTC, power.endZoneOffset)
+        assertEquals(ZoneOffset.UTC, heartRate.startZoneOffset)
+        assertEquals(ZoneOffset.UTC, heartRate.endZoneOffset)
+        assertEquals(ZoneOffset.UTC, speed.startZoneOffset)
+        assertEquals(ZoneOffset.UTC, speed.endZoneOffset)
         assertEquals(listOf(120L, 125L), heartRate.samples.map { it.beatsPerMinute })
         assertEquals(listOf(start, start + 1_000), power.samples.map { it.time.toEpochMilli() })
         assertEquals(listOf(start, start + 1_000), speed.samples.map { it.time.toEpochMilli() })
@@ -109,6 +121,36 @@ class HealthConnectExportTest {
             ),
             HealthConnectExport.allWritePermissions,
         )
+    }
+
+    @Test
+    fun healthConnectKeepsTheSameUtcInstantWhenTheDisplayTimezoneChanges() {
+        val previousTimeZone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("GMT-07:00"))
+            val workout = workout(distanceM = null)
+            val records = HealthConnectExport.records(
+                workout,
+                listOf(sample(0, 0, powerW = 100.0)),
+            )
+            val session = records.filterIsInstance<ExerciseSessionRecord>().single()
+            val power = records.filterIsInstance<PowerRecord>().single()
+            val localDate = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                .format(Date.from(workout.startedAt))
+            val utcDate = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.format(Date.from(workout.startedAt))
+
+            assertNotEquals(localDate, utcDate)
+            assertEquals(Instant.ofEpochMilli(start), session.startTime)
+            assertEquals(Instant.ofEpochMilli(start), power.samples.single().time)
+            assertEquals(ZoneOffset.UTC, session.startZoneOffset)
+            assertEquals(ZoneOffset.UTC, session.endZoneOffset)
+            assertEquals(ZoneOffset.UTC, power.startZoneOffset)
+            assertEquals(ZoneOffset.UTC, power.endZoneOffset)
+        } finally {
+            TimeZone.setDefault(previousTimeZone)
+        }
     }
 
     @Test
@@ -150,6 +192,8 @@ class HealthConnectExportTest {
             it.startTime.toEpochMilli() to it.endTime.toEpochMilli()
         })
         assertEquals(listOf(63.0), distances.map { it.distance.inMeters })
+        assertEquals(ZoneOffset.UTC, distances.single().startZoneOffset)
+        assertEquals(ZoneOffset.UTC, distances.single().endZoneOffset)
         assertEquals("radrower:workout:distance", distances.first().metadata.clientRecordId)
         assertTrue(distances.all { it.metadata.clientRecordVersion == 11L })
     }
@@ -244,29 +288,27 @@ class HealthConnectExportTest {
     fun omitsZeroDurationSegmentsButRejectsInvalidSegments() {
         val workout = Workout(
             id = "test",
-            startedAtEpochMs = 100,
-            startedOffsetS = 0,
-            endedAtEpochMs = 300,
-            lastSampleAtEpochMs = 300,
-            lastSampleOffsetS = 0,
+            startedAt = Instant.ofEpochMilli(100),
+            endedAt = Instant.ofEpochMilli(300),
+            lastSampleAt = Instant.ofEpochMilli(300),
             status = "completed",
             partial = false,
         )
         val session = HealthConnectExport.records(
             workout,
             segments = listOf(
-                Segment("test", 0, "rowing", 100, 200),
-                Segment("test", 1, "pause", 200, 200),
-                Segment("test", 2, "rowing", 200, 300),
+                Segment("test", 0, "rowing", Instant.ofEpochMilli(100), Instant.ofEpochMilli(200)),
+                Segment("test", 1, "pause", Instant.ofEpochMilli(200), Instant.ofEpochMilli(200)),
+                Segment("test", 2, "rowing", Instant.ofEpochMilli(200), Instant.ofEpochMilli(300)),
             ),
         ).filterIsInstance<ExerciseSessionRecord>().single()
         assertEquals(2, session.segments.size)
         listOf(
-            Segment("other", 0, "rowing", 100, 200),
-            Segment("test", 0, "rowing", 100, null),
-            Segment("test", 0, "rowing", 99, 200),
-            Segment("test", 0, "rowing", 200, 301),
-            Segment("test", 0, "unknown", 100, 200),
+            Segment("other", 0, "rowing", Instant.ofEpochMilli(100), Instant.ofEpochMilli(200)),
+            Segment("test", 0, "rowing", Instant.ofEpochMilli(100), null),
+            Segment("test", 0, "rowing", Instant.ofEpochMilli(99), Instant.ofEpochMilli(200)),
+            Segment("test", 0, "rowing", Instant.ofEpochMilli(200), Instant.ofEpochMilli(301)),
+            Segment("test", 0, "unknown", Instant.ofEpochMilli(100), Instant.ofEpochMilli(200)),
         ).forEach { segment ->
             try {
                 HealthConnectExport.records(workout, segments = listOf(segment))

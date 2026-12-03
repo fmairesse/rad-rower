@@ -27,6 +27,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import java.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ViewModelsTest {
@@ -71,7 +72,12 @@ class ViewModelsTest {
         val exportViewModel = createExportViewModel()
         assertNull(historyViewModel.history.value.workouts)
         val historyCollection = backgroundScope.launch { historyViewModel.history.collect {} }
-        val workout = Workout("one", 1, 0, lastSampleAtEpochMs = 1, lastSampleOffsetS = 0, partial = false)
+        val workout = Workout(
+            id = "one",
+            startedAt = Instant.ofEpochMilli(1),
+            lastSampleAt = Instant.ofEpochMilli(1),
+            partial = false,
+        )
         workouts.value = listOf(workout)
         rower.state.value = RowerUiState(connection = ConnectionState.STREAMING)
         storageError.value = "Storage failed"
@@ -123,7 +129,12 @@ class ViewModelsTest {
         runCurrent()
         assertEquals(0, workouts.subscriptionCount.value)
         assertNull(viewModel.history.value.workouts)
-        val workout = Workout("new", 1, 0, lastSampleAtEpochMs = 1, lastSampleOffsetS = 0, partial = false)
+        val workout = Workout(
+            id = "new",
+            startedAt = Instant.ofEpochMilli(1),
+            lastSampleAt = Instant.ofEpochMilli(1),
+            partial = false,
+        )
         workouts.value = listOf(workout)
         val second = backgroundScope.launch { viewModel.history.collect {} }
         runCurrent()

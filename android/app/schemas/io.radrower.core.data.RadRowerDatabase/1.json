@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "f841fe1f55f657dc0a83aaadb0ed6aea",
+    "identityHash": "c1105f1df2c08544bcbe1463e0b7167e",
     "entities": [
       {
         "tableName": "workouts",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `startedAtEpochMs` INTEGER NOT NULL, `startedOffsetS` INTEGER NOT NULL, `endedAtEpochMs` INTEGER, `endedOffsetS` INTEGER, `lastSampleAtEpochMs` INTEGER NOT NULL, `lastSampleOffsetS` INTEGER NOT NULL, `status` TEXT NOT NULL, `partial` INTEGER NOT NULL, `sampleCount` INTEGER NOT NULL, `activeMs` INTEGER NOT NULL, `distanceM` REAL, `caloriesKcal` REAL, `strokesCount` REAL, `elapsedS` REAL, `cadenceTotalSpm` REAL NOT NULL, `cadenceSampleCount` INTEGER NOT NULL, `averageCadenceSpm` REAL, `averagePowerW` REAL, `rowerAveragePaceSPer500M` REAL, `caloriesPerHour` REAL, `averageHeartRateBpm` INTEGER, `averageSpeedKmh` REAL, `averagePaceSPer500M` REAL, `exported` INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `startedAtEpochMs` INTEGER NOT NULL, `endedAtEpochMs` INTEGER, `lastSampleAtEpochMs` INTEGER NOT NULL, `status` TEXT NOT NULL, `partial` INTEGER NOT NULL, `sampleCount` INTEGER NOT NULL, `activeMs` INTEGER NOT NULL, `distanceM` REAL, `caloriesKcal` REAL, `strokesCount` REAL, `elapsedS` REAL, `cadenceTotalSpm` REAL NOT NULL, `cadenceSampleCount` INTEGER NOT NULL, `averageCadenceSpm` REAL, `averagePowerW` REAL, `rowerAveragePaceSPer500M` REAL, `caloriesPerHour` REAL, `averageHeartRateBpm` INTEGER, `averageSpeedKmh` REAL, `averagePaceSPer500M` REAL, `exported` INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -15,36 +15,19 @@
             "notNull": true
           },
           {
-            "fieldPath": "startedAtEpochMs",
+            "fieldPath": "startedAt",
             "columnName": "startedAtEpochMs",
             "affinity": "INTEGER",
             "notNull": true
           },
           {
-            "fieldPath": "startedOffsetS",
-            "columnName": "startedOffsetS",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "endedAtEpochMs",
+            "fieldPath": "endedAt",
             "columnName": "endedAtEpochMs",
             "affinity": "INTEGER"
           },
           {
-            "fieldPath": "endedOffsetS",
-            "columnName": "endedOffsetS",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "lastSampleAtEpochMs",
+            "fieldPath": "lastSampleAt",
             "columnName": "lastSampleAtEpochMs",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "lastSampleOffsetS",
-            "columnName": "lastSampleOffsetS",
             "affinity": "INTEGER",
             "notNull": true
           },
@@ -156,7 +139,7 @@
       },
       {
         "tableName": "samples",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`workoutId` TEXT NOT NULL, `sequence` INTEGER NOT NULL, `timestampEpochMs` INTEGER NOT NULL, `offsetS` INTEGER NOT NULL, `sessionState` INTEGER NOT NULL, `powerW` REAL, `distanceM` REAL, `resistanceLevel` INTEGER NOT NULL, `elapsedS` REAL, `caloriesKcal` REAL, `strokesCount` REAL, `cadenceSpm` REAL, `paceSPer500M` REAL, `speedKmh` REAL, `heartBeatBpm` INTEGER, PRIMARY KEY(`workoutId`, `sequence`), FOREIGN KEY(`workoutId`) REFERENCES `workouts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`workoutId` TEXT NOT NULL, `sequence` INTEGER NOT NULL, `timestampEpochMs` INTEGER NOT NULL, `sessionState` INTEGER NOT NULL, `powerW` REAL, `distanceM` REAL, `resistanceLevel` INTEGER NOT NULL, `elapsedS` REAL, `caloriesKcal` REAL, `strokesCount` REAL, `cadenceSpm` REAL, `paceSPer500M` REAL, `speedKmh` REAL, `heartBeatBpm` INTEGER, PRIMARY KEY(`workoutId`, `sequence`), FOREIGN KEY(`workoutId`) REFERENCES `workouts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "workoutId",
@@ -171,14 +154,8 @@
             "notNull": true
           },
           {
-            "fieldPath": "timestampEpochMs",
+            "fieldPath": "timestamp",
             "columnName": "timestampEpochMs",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "offsetS",
-            "columnName": "offsetS",
             "affinity": "INTEGER",
             "notNull": true
           },
@@ -295,13 +272,13 @@
             "notNull": true
           },
           {
-            "fieldPath": "startedAtEpochMs",
+            "fieldPath": "startedAt",
             "columnName": "startedAtEpochMs",
             "affinity": "INTEGER",
             "notNull": true
           },
           {
-            "fieldPath": "endedAtEpochMs",
+            "fieldPath": "endedAt",
             "columnName": "endedAtEpochMs",
             "affinity": "INTEGER"
           }
@@ -341,7 +318,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f841fe1f55f657dc0a83aaadb0ed6aea')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c1105f1df2c08544bcbe1463e0b7167e')"
     ]
   }
 }

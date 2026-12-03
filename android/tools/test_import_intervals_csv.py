@@ -90,21 +90,29 @@ class ImportIntervalsCsvTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Line 3, id"):
             importer.read_workouts(self.csv)
 
-    def test_paris_offsets_and_reconstructed_end_across_dst(self):
+    def test_paris_dates_and_reconstructed_end_across_dst(self):
         self.write_csv(rows=[
             self.row,
             self.row | {"id": "summer", "Date": "2026-07-01T10:00:00"},
             self.row | {"id": "transition", "Date": "2026-03-29T01:59:00"},
         ])
         winter, summer, transition = importer.read_workouts(self.csv)
-        self.assertEqual(winter["startedOffsetS"], 3600)
         self.assertEqual(
             winter["startedAtEpochMs"],
             int(datetime(2026, 11, 29, 9, 5, 18, tzinfo=timezone.utc).timestamp() * 1000),
         )
-        self.assertEqual(summer["startedOffsetS"], 7200)
-        self.assertEqual(transition["startedOffsetS"], 3600)
-        self.assertEqual(transition["endedOffsetS"], 7200)
+        self.assertEqual(
+            summer["startedAtEpochMs"],
+            int(datetime(2026, 7, 1, 8, 0, tzinfo=timezone.utc).timestamp() * 1000),
+        )
+        self.assertEqual(
+            transition["startedAtEpochMs"],
+            int(datetime(2026, 3, 29, 0, 59, tzinfo=timezone.utc).timestamp() * 1000),
+        )
+        self.assertEqual(
+            transition["endedAtEpochMs"],
+            int(datetime(2026, 3, 29, 1, 4, tzinfo=timezone.utc).timestamp() * 1000),
+        )
         for workout in [winter, summer, transition]:
             self.assertEqual(workout["endedAtEpochMs"] - workout["startedAtEpochMs"], 300000)
             self.assertEqual(workout["lastSampleAtEpochMs"], workout["endedAtEpochMs"])
@@ -119,6 +127,8 @@ class ImportIntervalsCsvTest(unittest.TestCase):
         with closing(sqlite3.connect(self.output)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM samples").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM segments").fetchone()[0], 0)
+            columns = {row[1] for row in db.execute("PRAGMA table_info(workouts)")}
+            self.assertTrue({"startedOffsetS", "endedOffsetS", "lastSampleOffsetS"}.isdisjoint(columns))
             db.row_factory = sqlite3.Row
             row = db.execute("SELECT * FROM workouts WHERE id=?", (workouts[0]["id"],)).fetchone()
             self.assertEqual((row["status"], row["partial"], row["exported"]), ("completed", 0, 1))

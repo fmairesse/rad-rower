@@ -13,7 +13,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import java.util.TimeZone
+import java.time.Instant
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.round
@@ -29,18 +29,16 @@ internal class WorkoutRecorder(
     private sealed interface Event {
         data class Metrics(
             val values: Map<String, Any?>,
-            val timestampEpochMs: Long,
+            val timestamp: Instant,
             val monotonicMs: Long,
-            val offsetS: Int,
         ) : Event
 
         data class Disconnect(
-            val timestampEpochMs: Long,
-            val offsetS: Int,
+            val timestamp: Instant,
         ) : Event
 
-        data class Gap(val timestampEpochMs: Long, val offsetS: Int) : Event
-        data class Finish(val completed: Boolean, val timestampEpochMs: Long, val offsetS: Int, val done: CompletableDeferred<Unit>) : Event
+        data class Gap(val timestamp: Instant) : Event
+        data class Finish(val completed: Boolean, val timestamp: Instant, val done: CompletableDeferred<Unit>) : Event
     }
 
     private val events = Channel<Event>(Channel.UNLIMITED)
@@ -96,34 +94,34 @@ internal class WorkoutRecorder(
     }
 
     fun record(values: Map<String, Any?>) {
-        val now = clock()
-        events.trySend(Event.Metrics(values.toMap(), now, monotonicClock(), offsetAt(now)))
+        val now = Instant.ofEpochMilli(clock())
+        events.trySend(Event.Metrics(values.toMap(), now, monotonicClock()))
     }
 
     fun disconnect() {
-        val now = clock()
-        events.trySend(Event.Disconnect(now, offsetAt(now)))
+        val now = Instant.ofEpochMilli(clock())
+        events.trySend(Event.Disconnect(now))
     }
 
     fun pauseForReconnect() {
-        val now = clock()
-        check(events.trySend(Event.Gap(now, offsetAt(now))).isSuccess) { "Workout recorder is unavailable." }
+        val now = Instant.ofEpochMilli(clock())
+        check(events.trySend(Event.Gap(now)).isSuccess) { "Workout recorder is unavailable." }
     }
 
     suspend fun finish(completed: Boolean) {
-        val now = clock()
+        val now = Instant.ofEpochMilli(clock())
         val done = CompletableDeferred<Unit>()
-        events.send(Event.Finish(completed, now, offsetAt(now), done))
+        events.send(Event.Finish(completed, now, done))
         done.await()
     }
 
     private suspend fun pauseForReconnect(event: Event.Gap) {
         val workout = current ?: return
         if (gap != null) return
-        require(event.timestampEpochMs >= workout.lastSampleAtEpochMs) { "Workout time moved backwards." }
+        require(event.timestamp >= workout.lastSampleAt) { "Workout time moved backwards." }
         val segment = currentSegment
         if (segment != null) {
-            dao.save(workout, null, listOf(segment.copy(endedAtEpochMs = event.timestampEpochMs)))
+            dao.save(workout, null, listOf(segment.copy(endedAt = event.timestamp)))
         }
         currentSegment = null
         lastMonotonicMs = null
@@ -144,7 +142,7 @@ internal class WorkoutRecorder(
             val continuous = state in listOf(2, 3) && comparable.isNotEmpty() &&
                 comparable.all { (previous, next) -> next >= previous }
             if (!continuous) {
-                interrupt(Event.Disconnect(priorGap.timestampEpochMs, priorGap.offsetS))
+                interrupt(Event.Disconnect(priorGap.timestamp))
             }
         }
         val previous = current
@@ -156,10 +154,8 @@ internal class WorkoutRecorder(
             previous ?: if (state == 2 || state == 3) {
                 Workout(
                     id = UUID.randomUUID().toString(),
-                    startedAtEpochMs = event.timestampEpochMs,
-                    startedOffsetS = event.offsetS,
-                    lastSampleAtEpochMs = event.timestampEpochMs,
-                    lastSampleOffsetS = event.offsetS,
+                    startedAt = event.timestamp,
+                    lastSampleAt = event.timestamp,
                     partial =
                         state == 3 ||
                             (rowerState != 1 && ((event.values["elapsedS"] as? Number)?.toDouble() ?: 0.0) > 2),
@@ -168,7 +164,7 @@ internal class WorkoutRecorder(
                 return
             }
         val sampleState = requireNotNull(state ?: rowerState)
-        require(previous == null || event.timestampEpochMs >= previous.lastSampleAtEpochMs) {
+        require(previous == null || event.timestamp >= previous.lastSampleAt) {
             "Workout time moved backwards."
         }
         val activeMs =
@@ -219,10 +215,8 @@ internal class WorkoutRecorder(
         }
         val next =
             workout.copy(
-                lastSampleAtEpochMs = event.timestampEpochMs,
-                lastSampleOffsetS = event.offsetS,
-                endedAtEpochMs = if (finished) event.timestampEpochMs else null,
-                endedOffsetS = if (finished) event.offsetS else null,
+                lastSampleAt = event.timestamp,
+                endedAt = if (finished) event.timestamp else null,
                 status = if (finished) "completed" else "recording",
                 sampleCount = workout.sampleCount + 1,
                 activeMs = activeMs,
@@ -246,8 +240,7 @@ internal class WorkoutRecorder(
         val sample = WorkoutSample(
             workoutId = workout.id,
             sequence = workout.sampleCount,
-            timestampEpochMs = event.timestampEpochMs,
-            offsetS = event.offsetS,
+            timestamp = event.timestamp,
             sessionState = sampleState,
             powerW = metric("powerW"),
             distanceM = metric("distanceM"),
@@ -269,8 +262,8 @@ internal class WorkoutRecorder(
         val segmentChanges = mutableListOf<Segment>()
         var nextSegment = oldSegment
         if (oldSegment != null && (finished || segmentType != oldSegment.type)) {
-            require(event.timestampEpochMs >= oldSegment.startedAtEpochMs) { "Workout segment time moved backwards." }
-            segmentChanges += oldSegment.copy(endedAtEpochMs = event.timestampEpochMs)
+            require(event.timestamp >= oldSegment.startedAt) { "Workout segment time moved backwards." }
+            segmentChanges += oldSegment.copy(endedAt = event.timestamp)
             nextSegment = null
         }
         if (!finished && nextSegment == null && segmentType != null) {
@@ -278,7 +271,7 @@ internal class WorkoutRecorder(
                 workoutId = workout.id,
                 sequence = segmentSequence + 1,
                 type = segmentType,
-                startedAtEpochMs = event.timestampEpochMs,
+                startedAt = event.timestamp,
             )
             segmentChanges += nextSegment
         }
@@ -304,17 +297,15 @@ internal class WorkoutRecorder(
     private suspend fun interrupt(event: Event.Disconnect) {
         val workout = current ?: return
         val segment = currentSegment
-        val timestamp = gap?.timestampEpochMs ?: event.timestampEpochMs
-        val offset = gap?.offsetS ?: event.offsetS
-        require(timestamp >= workout.lastSampleAtEpochMs) { "Workout time moved backwards." }
+        val timestamp = gap?.timestamp ?: event.timestamp
+        require(timestamp >= workout.lastSampleAt) { "Workout time moved backwards." }
         dao.save(
             workout.copy(
                 status = "interrupted",
-                endedAtEpochMs = timestamp,
-                endedOffsetS = offset,
+                endedAt = timestamp,
             ),
             null,
-            listOfNotNull(segment?.copy(endedAtEpochMs = timestamp)),
+            listOfNotNull(segment?.copy(endedAt = timestamp)),
         )
         current = null
         currentSegment = null
@@ -327,19 +318,18 @@ internal class WorkoutRecorder(
     private suspend fun finish(event: Event.Finish) {
         val workout = current ?: return
         val disconnectedAt = gap
-        val timestamp = disconnectedAt?.timestampEpochMs ?: event.timestampEpochMs
-        val offset = disconnectedAt?.offsetS ?: event.offsetS
+        val timestamp = disconnectedAt?.timestamp ?: event.timestamp
         if (!event.completed) {
-            interrupt(Event.Disconnect(timestamp, offset))
+            interrupt(Event.Disconnect(timestamp))
             return
         }
-        require(timestamp >= workout.lastSampleAtEpochMs) { "Workout time moved backwards." }
+        require(timestamp >= workout.lastSampleAt) { "Workout time moved backwards." }
         if (workout.elapsedS != null && workout.elapsedS < 60) {
             check(dao.deleteWorkout(workout.id) == 1) { "Short workout could not be deleted." }
             onShortWorkout()
         } else {
-            val completed = workout.copy(status = "completed", endedAtEpochMs = timestamp, endedOffsetS = offset)
-            dao.save(completed, null, listOfNotNull(currentSegment?.copy(endedAtEpochMs = timestamp)))
+            val completed = workout.copy(status = "completed", endedAt = timestamp)
+            dao.save(completed, null, listOfNotNull(currentSegment?.copy(endedAt = timestamp)))
             current = null
             currentSegment = null
             rowerState = null
@@ -361,8 +351,6 @@ internal class WorkoutRecorder(
         gap = null
         segmentSequence = -1
     }
-
-    private fun offsetAt(timestamp: Long): Int = TimeZone.getDefault().getOffset(timestamp) / 1000
 
     private fun round2(value: Double): Double = round(value * 100) / 100
 }

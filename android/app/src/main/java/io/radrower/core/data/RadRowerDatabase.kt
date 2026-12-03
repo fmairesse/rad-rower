@@ -13,18 +13,18 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
 import androidx.room.Upsert
+import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "workouts")
 internal data class Workout(
     @PrimaryKey val id: String,
-    val startedAtEpochMs: Long,
-    val startedOffsetS: Int,
-    val endedAtEpochMs: Long? = null,
-    val endedOffsetS: Int? = null,
-    val lastSampleAtEpochMs: Long,
-    val lastSampleOffsetS: Int,
+    @ColumnInfo(name = "startedAtEpochMs") val startedAt: Instant,
+    @ColumnInfo(name = "endedAtEpochMs") val endedAt: Instant? = null,
+    @ColumnInfo(name = "lastSampleAtEpochMs") val lastSampleAt: Instant,
     val status: String = "recording",
     val partial: Boolean,
     val sampleCount: Int = 0,
@@ -49,7 +49,7 @@ internal data class WorkoutSummary(
     val workoutCount: Int,
     val distanceM: Double,
     val workoutDurationS: Double,
-    val firstWorkoutAtEpochMs: Long?,
+    @ColumnInfo(name = "firstWorkoutAtEpochMs") val firstWorkoutAt: Instant?,
 )
 
 @Entity(
@@ -66,8 +66,7 @@ internal data class WorkoutSummary(
 internal data class WorkoutSample(
     val workoutId: String,
     val sequence: Int,
-    val timestampEpochMs: Long,
-    val offsetS: Int,
+    @ColumnInfo(name = "timestampEpochMs") val timestamp: Instant,
     val sessionState: Int,
     val powerW: Double? = null,
     val distanceM: Double? = null,
@@ -96,9 +95,20 @@ internal data class Segment(
     val workoutId: String,
     val sequence: Int,
     val type: String,
-    val startedAtEpochMs: Long,
-    val endedAtEpochMs: Long? = null,
+    @ColumnInfo(name = "startedAtEpochMs") val startedAt: Instant,
+    @ColumnInfo(name = "endedAtEpochMs") val endedAt: Instant? = null,
 )
+
+internal class InstantConverters {
+    @TypeConverter
+    fun fromEpochMillis(value: Long?): Instant? = value?.let(Instant::ofEpochMilli)
+
+    @TypeConverter
+    fun toEpochMillis(value: Instant?): Long? {
+        require(value == null || value.nano % 1_000_000 == 0) { "Instant must have millisecond precision." }
+        return value?.toEpochMilli()
+    }
+}
 
 @Dao
 internal abstract class WorkoutDao {
@@ -167,8 +177,7 @@ internal abstract class WorkoutDao {
 
     @Query("""
         UPDATE workouts SET status = 'interrupted', endedAtEpochMs = MAX(lastSampleAtEpochMs,
-            COALESCE((SELECT MAX(endedAtEpochMs) FROM segments WHERE segments.workoutId = workouts.id), lastSampleAtEpochMs)),
-            endedOffsetS = lastSampleOffsetS
+            COALESCE((SELECT MAX(endedAtEpochMs) FROM segments WHERE segments.workoutId = workouts.id), lastSampleAtEpochMs))
         WHERE status = 'recording'
     """)
     abstract suspend fun markInterrupted()
@@ -181,6 +190,7 @@ internal abstract class WorkoutDao {
 }
 
 @Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 1, exportSchema = true)
+@TypeConverters(InstantConverters::class)
 internal abstract class RadRowerDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
 

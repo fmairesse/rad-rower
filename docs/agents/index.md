@@ -5,6 +5,7 @@ open only the task-relevant reference. Follow links into source and tests instea
 of copying implementation detail into these notes.
 
 - [`decisions.md`](./decisions.md): active design constraints and code pointers.
+- [`database-migration.md`](./database-migration.md): offline Room v1 migration and recovery.
 - [`protocole-ble.md`](./protocole-ble.md): detailed BLE observations, hypotheses, and validation limits.
 - [`ideas.md`](./ideas.md): unapproved backlog ideas; read only when asked about future work.
 - Android: [Kotlin sources](../../android/app/src/main/java/io/radrower/) and [unit tests](../../android/app/src/test/) / [instrumented tests](../../android/app/src/androidTest/).

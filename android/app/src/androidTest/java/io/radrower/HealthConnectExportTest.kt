@@ -23,6 +23,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.runner.RunWith
 import org.junit.Test
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -31,17 +33,14 @@ class HealthConnectExportTest {
     private fun workout(
         status: String = "completed",
         partial: Boolean = false,
-        endedAtEpochMs: Long? = 1_700_003_600_000,
+        endedAt: Instant? = Instant.ofEpochMilli(1_700_003_600_000),
         distanceM: Double? = 1_234.0,
         caloriesKcal: Double? = 42.0,
     ) = Workout(
         id = "workout-id",
-        startedAtEpochMs = 1_700_000_000_000,
-        startedOffsetS = 3_600,
-        endedAtEpochMs = endedAtEpochMs,
-        endedOffsetS = 3_600,
-        lastSampleAtEpochMs = endedAtEpochMs ?: 1_700_000_000_000,
-        lastSampleOffsetS = 3_600,
+        startedAt = Instant.ofEpochMilli(1_700_000_000_000),
+        endedAt = endedAt,
+        lastSampleAt = endedAt ?: Instant.ofEpochMilli(1_700_000_000_000),
         status = status,
         partial = partial,
         distanceM = distanceM,
@@ -57,6 +56,7 @@ class HealthConnectExportTest {
         powerW: Number? = null,
         distanceM: Number? = null,
         speedKmh: Number? = null,
+        heartBeatBpm: Int? = null,
         workoutId: String = "workout-id",
     ): WorkoutSample {
         if (sequence == 0) previousSampleState = SessionState.IN_PROGRESS.code
@@ -64,13 +64,13 @@ class HealthConnectExportTest {
         return WorkoutSample(
             workoutId = workoutId,
             sequence = sequence,
-            timestampEpochMs = timestampEpochMs,
-            offsetS = 3_600,
+            timestamp = Instant.ofEpochMilli(timestampEpochMs),
             sessionState = previousSampleState,
             powerW = powerW?.toDouble(),
             distanceM = distanceM?.toDouble(),
             resistanceLevel = 1,
             speedKmh = speedKmh?.toDouble(),
+            heartBeatBpm = heartBeatBpm,
         )
     }
 
@@ -84,6 +84,11 @@ class HealthConnectExportTest {
         assertEquals(ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE, session.exerciseType)
         assertEquals("Indoor rowing", session.title)
         assertTrue(session.laps.isEmpty())
+        assertEquals(ZoneOffset.UTC, session.startZoneOffset)
+        assertEquals(ZoneOffset.UTC, session.endZoneOffset)
+        val calories = records.filterIsInstance<ActiveCaloriesBurnedRecord>().single()
+        assertEquals(ZoneOffset.UTC, calories.startZoneOffset)
+        assertEquals(ZoneOffset.UTC, calories.endZoneOffset)
         assertEquals("radrower:workout-id:exercise", session.metadata.clientRecordId)
         assertEquals(
             "radrower:workout-id:active-calories",
@@ -102,20 +107,20 @@ class HealthConnectExportTest {
     fun exportsSampleAccumulatedDistanceAndFlushesAtPauses() {
         val workout = workout(distanceM = 130.0)
         val samples = listOf(
-            sample(0, workout.startedAtEpochMs, sessionState = 2, distanceM = 0),
-            sample(1, workout.startedAtEpochMs + 2_500, distanceM = 70),
-            sample(2, workout.startedAtEpochMs + 3_000, sessionState = 3, distanceM = 0),
-            sample(3, workout.startedAtEpochMs + 4_000, distanceM = 0),
-            sample(4, workout.startedAtEpochMs + 5_000, sessionState = 2, distanceM = 0),
-            sample(5, workout.startedAtEpochMs + 7_000, distanceM = 60),
+            sample(0, workout.startedAt.toEpochMilli(), sessionState = 2, distanceM = 0),
+            sample(1, workout.startedAt.toEpochMilli() + 2_500, distanceM = 70),
+            sample(2, workout.startedAt.toEpochMilli() + 3_000, sessionState = 3, distanceM = 0),
+            sample(3, workout.startedAt.toEpochMilli() + 4_000, distanceM = 0),
+            sample(4, workout.startedAt.toEpochMilli() + 5_000, sessionState = 2, distanceM = 0),
+            sample(5, workout.startedAt.toEpochMilli() + 7_000, distanceM = 60),
         )
 
         val distances = HealthConnectExport.records(workout, samples).filterIsInstance<DistanceRecord>()
 
         assertEquals(
             listOf(
-                workout.startedAtEpochMs to workout.startedAtEpochMs + 2_500,
-                workout.startedAtEpochMs + 5_000 to workout.startedAtEpochMs + 7_000,
+                workout.startedAt.toEpochMilli() to workout.startedAt.toEpochMilli() + 2_500,
+                workout.startedAt.toEpochMilli() + 5_000 to workout.startedAt.toEpochMilli() + 7_000,
             ),
             distances.map { it.startTime.toEpochMilli() to it.endTime.toEpochMilli() },
         )
@@ -123,27 +128,38 @@ class HealthConnectExportTest {
         assertEquals(130.0, distances.sumOf { it.distance.inMeters }, 1e-9)
         assertEquals("radrower:workout-id:distance", distances.first().metadata.clientRecordId)
         assertEquals(11L, distances.first().metadata.clientRecordVersion)
-        assertEquals(3_600, distances.first().startZoneOffset!!.totalSeconds)
-        assertEquals(3_600, distances.last().endZoneOffset!!.totalSeconds)
+        assertEquals(ZoneOffset.UTC, distances.first().startZoneOffset)
+        assertEquals(ZoneOffset.UTC, distances.last().endZoneOffset)
         assertTrue("android.permission.health.WRITE_DISTANCE" in HealthConnectExport.permissionsFor(workout, samples))
     }
 
     @Test
-    fun exportsPowerAndSpeedSamplesWithTheirPermissions() {
+    fun exportsPowerHeartRateAndSpeedSamplesWithTheirPermissions() {
         val workout = workout(distanceM = null, caloriesKcal = 0.0)
         val samples = listOf(
-            sample(0, workout.startedAtEpochMs, sessionState = 2, powerW = 100, speedKmh = 18),
-            sample(1, workout.startedAtEpochMs + 1_000, powerW = 150, speedKmh = 21.6),
+            sample(0, workout.startedAt.toEpochMilli(), sessionState = 2, powerW = 100, speedKmh = 18, heartBeatBpm = 120),
+            sample(1, workout.startedAt.toEpochMilli() + 1_000, powerW = 150, speedKmh = 21.6, heartBeatBpm = 130),
         )
         val records = HealthConnectExport.records(workout, samples)
 
         assertEquals(1, records.filterIsInstance<PowerRecord>().size)
         val speed = records.filterIsInstance<SpeedRecord>().single()
+        val power = records.filterIsInstance<PowerRecord>().single()
+        val heartRate = records.filterIsInstance<androidx.health.connect.client.records.HeartRateRecord>().single()
         assertEquals(listOf(5.0, 6.0), speed.samples.map { it.speed.inMetersPerSecond })
+        listOf(
+            speed.startZoneOffset to speed.endZoneOffset,
+            power.startZoneOffset to power.endZoneOffset,
+            heartRate.startZoneOffset to heartRate.endZoneOffset,
+        ).forEach { (startOffset, endOffset) ->
+            assertEquals(ZoneOffset.UTC, startOffset)
+            assertEquals(ZoneOffset.UTC, endOffset)
+        }
         assertEquals(
             setOf(
                 "android.permission.health.WRITE_EXERCISE",
                 "android.permission.health.WRITE_POWER",
+                "android.permission.health.WRITE_HEART_RATE",
                 "android.permission.health.WRITE_SPEED",
             ),
             HealthConnectExport.permissionsFor(workout, samples),
@@ -155,8 +171,8 @@ class HealthConnectExportTest {
     fun distanceSummaryWithoutActiveDistanceSamplesDoesNotCreateDistanceRecord() {
         val workout = workout(distanceM = 500.0)
         val samples = listOf(
-            sample(0, workout.startedAtEpochMs, sessionState = 3, distanceM = 500),
-            sample(1, workout.startedAtEpochMs + 1_000, distanceM = 550),
+            sample(0, workout.startedAt.toEpochMilli(), sessionState = 3, distanceM = 500),
+            sample(1, workout.startedAt.toEpochMilli() + 1_000, distanceM = 550),
         )
 
         assertTrue(HealthConnectExport.records(workout, samples).none { it is DistanceRecord })
@@ -185,8 +201,8 @@ class HealthConnectExportTest {
         val client = HealthConnectClient.getOrCreate(context)
         val workout = workout(distanceM = 100.0).copy(id = "test-${UUID.randomUUID()}")
         val samples = listOf(
-            sample(0, workout.startedAtEpochMs, sessionState = 2, powerW = 100, distanceM = 0, workoutId = workout.id),
-            sample(1, workout.startedAtEpochMs + 1_000, powerW = 100, distanceM = 100, workoutId = workout.id),
+            sample(0, workout.startedAt.toEpochMilli(), sessionState = 2, powerW = 100, distanceM = 0, workoutId = workout.id),
+            sample(1, workout.startedAt.toEpochMilli() + 1_000, powerW = 100, distanceM = 100, workoutId = workout.id),
         )
         val prefix = "radrower:${workout.id}"
         runBlocking {
@@ -234,7 +250,7 @@ class HealthConnectExportTest {
         assertTrue(HealthConnectExport.isEligible(workout()))
         assertFalse(HealthConnectExport.isEligible(workout(status = "interrupted")))
         assertFalse(HealthConnectExport.isEligible(workout(partial = true)))
-        assertFalse(HealthConnectExport.isEligible(workout(endedAtEpochMs = null)))
-        assertFalse(HealthConnectExport.isEligible(workout(endedAtEpochMs = 1_700_000_000_000)))
+        assertFalse(HealthConnectExport.isEligible(workout(endedAt = null)))
+        assertFalse(HealthConnectExport.isEligible(workout(endedAt = Instant.ofEpochMilli(1_700_000_000_000))))
     }
 }

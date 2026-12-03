@@ -278,6 +278,7 @@ private fun RowerScreenIdlePreview() {
 private fun RowerScreenPreviewDark() {
     RowerScreenPreview()
 }
+
 @Composable
 @Preview(uiMode = AndroidUiModes.UI_MODE_NIGHT_UNDEFINED)
 private fun RowerScreenPreviewLight() {
