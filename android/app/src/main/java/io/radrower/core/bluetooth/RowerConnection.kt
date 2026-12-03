@@ -40,7 +40,10 @@ import kotlin.time.Duration.Companion.milliseconds
 
 internal enum class ConnectionState { DISCONNECTED, SCANNING, CONNECTING, INITIALIZING, STREAMING }
 
-internal data class Reading(val value: Any?, val receivedAt: Long)
+internal data class Reading(
+    val value: Any?,
+    val receivedAt: Long,
+)
 
 internal data class NormalizedRowerMetrics(
     val values: Map<String, Any?>,
@@ -56,10 +59,11 @@ internal fun normalizeRowerMetrics(
             ?.toInt()
             ?.takeIf { it in 1..24 }
             ?: previousResistanceLevel
-    val normalized = values.toMutableMap().apply {
-        put("resistanceLevel", resistanceLevel)
-        if (this["sessionState"] == 10) put("sessionState", SessionState.IDLE.code)
-    }
+    val normalized =
+        values.toMutableMap().apply {
+            put("resistanceLevel", resistanceLevel)
+            if (this["sessionState"] == 10) put("sessionState", SessionState.IDLE.code)
+        }
     return NormalizedRowerMetrics(normalized, resistanceLevel)
 }
 
@@ -88,10 +92,15 @@ internal fun hasBluetoothPermissions(context: Context): Boolean =
 
 internal interface RowerClient {
     val state: StateFlow<RowerUiState>
+
     fun bluetoothEnabled(): Boolean
+
     fun bluetoothAvailable(): Boolean
+
     fun connect()
+
     fun disconnect()
+
     fun control(stop: Boolean)
 }
 
@@ -113,6 +122,7 @@ internal class RowerConnection(
     private var generation = 0
 
     override fun bluetoothEnabled(): Boolean = adapter?.isEnabled == true
+
     override fun bluetoothAvailable(): Boolean = adapter != null
 
     override fun connect() {
@@ -131,39 +141,43 @@ internal class RowerConnection(
         }
         mutableState.value = RowerUiState(connection = ConnectionState.SCANNING)
         val attempt = ++generation
-        connectionJob = scope.launch {
-            var current: GattSession? = null
-            try {
-                val device = scan() ?: error("Rower not found. Turn it on and try again.")
-                mutableState.value = mutableState.value.copy(connection = ConnectionState.CONNECTING)
-                current = GattSession()
-                session = current
-                current.open(device)
-                mutableState.value = mutableState.value.copy(connection = ConnectionState.INITIALIZING)
-                current.initialize()
-                mutableState.value = mutableState.value.copy(connection = ConnectionState.STREAMING, message = null)
-                current.poll()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                if (attempt == generation) {
-                    mutableState.value = mutableState.value.copy(
-                        message = error.message ?: "Bluetooth connection failed."
-                    )
-                }
-            } finally {
-                current?.close()
-                if (attempt == generation) {
-                    if (current != null) onDisconnect()
-                    controlJob?.cancel()
-                    controlJob = null
-                    session = null
-                    mutableState.value = mutableState.value.copy(
-                        connection = ConnectionState.DISCONNECTED, controlling = false
-                    )
+        connectionJob =
+            scope.launch {
+                var current: GattSession? = null
+                try {
+                    val device = scan() ?: error("Rower not found. Turn it on and try again.")
+                    mutableState.value = mutableState.value.copy(connection = ConnectionState.CONNECTING)
+                    current = GattSession()
+                    session = current
+                    current.open(device)
+                    mutableState.value = mutableState.value.copy(connection = ConnectionState.INITIALIZING)
+                    current.initialize()
+                    mutableState.value = mutableState.value.copy(connection = ConnectionState.STREAMING, message = null)
+                    current.poll()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (attempt == generation) {
+                        mutableState.value =
+                            mutableState.value.copy(
+                                message = error.message ?: "Bluetooth connection failed.",
+                            )
+                    }
+                } finally {
+                    current?.close()
+                    if (attempt == generation) {
+                        if (current != null) onDisconnect()
+                        controlJob?.cancel()
+                        controlJob = null
+                        session = null
+                        mutableState.value =
+                            mutableState.value.copy(
+                                connection = ConnectionState.DISCONNECTED,
+                                controlling = false,
+                            )
+                    }
                 }
             }
-        }
     }
 
     override fun disconnect() {
@@ -184,26 +198,28 @@ internal class RowerConnection(
         val steps = commandSteps(rowerState, stop) ?: return
         if (snapshot.connection != ConnectionState.STREAMING || snapshot.controlling) return
         mutableState.value = snapshot.copy(controlling = true, message = null)
-        controlJob = scope.launch {
-            try {
-                runCommandSteps(steps) { step ->
-                    active.command(step.messages, step.expectedState, step.required)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                if (session === active) {
-                    mutableState.value = mutableState.value.copy(
-                        message = error.message ?: "Session command failed."
-                    )
-                    connectionJob?.cancel()
-                }
-            } finally {
-                if (session === active) {
-                    mutableState.value = mutableState.value.copy(controlling = false)
+        controlJob =
+            scope.launch {
+                try {
+                    runCommandSteps(steps) { step ->
+                        active.command(step.messages, step.expectedState, step.required)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (session === active) {
+                        mutableState.value =
+                            mutableState.value.copy(
+                                message = error.message ?: "Session command failed.",
+                            )
+                        connectionJob?.cancel()
+                    }
+                } finally {
+                    if (session === active) {
+                        mutableState.value = mutableState.value.copy(controlling = false)
+                    }
                 }
             }
-        }
     }
 
     suspend fun stopAndConfirm(): Boolean {
@@ -225,26 +241,32 @@ internal class RowerConnection(
         }
     }
 
-    private suspend fun scan(): BluetoothDevice? = withTimeoutOrNull(12_000.milliseconds) {
-        val scanner = adapter?.bluetoothLeScanner ?: error("Bluetooth scanner is unavailable.")
-        val found = CompletableDeferred<BluetoothDevice>()
-        val callback = object : ScanCallback() {
-            override fun onScanResult(callbackType: Int, result: ScanResult) {
-                main.post { found.complete(result.device) }
-            }
-            override fun onScanFailed(errorCode: Int) {
-                main.post { found.completeExceptionally(IllegalStateException("Bluetooth scan failed ($errorCode).")) }
+    private suspend fun scan(): BluetoothDevice? =
+        withTimeoutOrNull(12_000.milliseconds) {
+            val scanner = adapter?.bluetoothLeScanner ?: error("Bluetooth scanner is unavailable.")
+            val found = CompletableDeferred<BluetoothDevice>()
+            val callback =
+                object : ScanCallback() {
+                    override fun onScanResult(
+                        callbackType: Int,
+                        result: ScanResult,
+                    ) {
+                        main.post { found.complete(result.device) }
+                    }
+
+                    override fun onScanFailed(errorCode: Int) {
+                        main.post { found.completeExceptionally(IllegalStateException("Bluetooth scan failed ($errorCode).")) }
+                    }
+                }
+            val filter = ScanFilter.Builder().setDeviceName("I_RW").build()
+            val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+            try {
+                scanner.startScan(listOf(filter), settings, callback)
+                found.await()
+            } finally {
+                scanner.stopScan(callback)
             }
         }
-        val filter = ScanFilter.Builder().setDeviceName("I_RW").build()
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        try {
-            scanner.startScan(listOf(filter), settings, callback)
-            found.await()
-        } finally {
-            scanner.stopScan(callback)
-        }
-    }
 
     private inner class GattSession {
         private val assembler = RowerProtocol.MessageAssembler()
@@ -260,47 +282,71 @@ internal class RowerConnection(
         private var resistanceLevel = 1
         private val sessionUpdates = MutableStateFlow(0L)
 
-        private val callback = object : BluetoothGattCallback() {
-            override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-                main.post {
-                    if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
-                        connected.complete(Unit)
-                    } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
-                        val message = "Rower disconnected (Bluetooth status $status)."
-                        disconnected.complete(message)
-                        connected.completeExceptionally(IllegalStateException(message))
-                        pending?.completeExceptionally(IllegalStateException(message))
+        private val callback =
+            object : BluetoothGattCallback() {
+                override fun onConnectionStateChange(
+                    gatt: BluetoothGatt,
+                    status: Int,
+                    newState: Int,
+                ) {
+                    main.post {
+                        if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                            connected.complete(Unit)
+                        } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
+                            val message = "Rower disconnected (Bluetooth status $status)."
+                            disconnected.complete(message)
+                            connected.completeExceptionally(IllegalStateException(message))
+                            pending?.completeExceptionally(IllegalStateException(message))
+                        }
                     }
+                }
+
+                override fun onServicesDiscovered(
+                    gatt: BluetoothGatt,
+                    status: Int,
+                ) = complete("services", status)
+
+                override fun onDescriptorWrite(
+                    gatt: BluetoothGatt,
+                    descriptor: BluetoothGattDescriptor,
+                    status: Int,
+                ) = complete("descriptor", status)
+
+                @Deprecated("Deprecated in Android 13")
+                override fun onCharacteristicWrite(
+                    gatt: BluetoothGatt,
+                    characteristic: BluetoothGattCharacteristic,
+                    status: Int,
+                ) = complete("write", status)
+
+                @Deprecated("Deprecated in Android 13")
+                override fun onCharacteristicChanged(
+                    gatt: BluetoothGatt,
+                    characteristic: BluetoothGattCharacteristic,
+                ) {
+                    if (Build.VERSION.SDK_INT < 33) receive(characteristic.value?.clone() ?: return)
+                }
+
+                override fun onCharacteristicChanged(
+                    gatt: BluetoothGatt,
+                    characteristic: BluetoothGattCharacteristic,
+                    value: ByteArray,
+                ) {
+                    receive(value.clone())
                 }
             }
 
-            override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) =
-                complete("services", status)
-
-            override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) =
-                complete("descriptor", status)
-
-            @Deprecated("Deprecated in Android 13")
-            override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) =
-                complete("write", status)
-
-            @Deprecated("Deprecated in Android 13")
-            override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-                if (Build.VERSION.SDK_INT < 33) receive(characteristic.value?.clone() ?: return)
-            }
-
-            override fun onCharacteristicChanged(
-                gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray
-            ) {
-                receive(value.clone())
-            }
-        }
-
-        private fun complete(type: String, status: Int) {
+        private fun complete(
+            type: String,
+            status: Int,
+        ) {
             main.post {
                 if (pendingType == type) {
-                    if (status == BluetoothGatt.GATT_SUCCESS) pending?.complete(Unit)
-                    else pending?.completeExceptionally(IllegalStateException("Bluetooth $type failed ($status)."))
+                    if (status == BluetoothGatt.GATT_SUCCESS) {
+                        pending?.complete(Unit)
+                    } else {
+                        pending?.completeExceptionally(IllegalStateException("Bluetooth $type failed ($status)."))
+                    }
                 }
             }
         }
@@ -329,9 +375,10 @@ internal class RowerConnection(
             resistanceLevel = normalized.resistanceLevel
             onMetrics(normalized.values)
             val now = SystemClock.elapsedRealtime()
-            mutableState.value = mutableState.value.copy(
-                readings = mutableState.value.readings + normalized.values.mapValues { Reading(it.value, now) },
-            )
+            mutableState.value =
+                mutableState.value.copy(
+                    readings = mutableState.value.readings + normalized.values.mapValues { Reading(it.value, now) },
+                )
             if ("sessionState" in normalized.values) {
                 version++
                 sessionUpdates.value = version
@@ -341,22 +388,29 @@ internal class RowerConnection(
         suspend fun open(device: BluetoothDevice) {
             gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
                 ?: error("Could not start the Bluetooth connection.")
-            if (withTimeoutOrNull(15_000.milliseconds) { connected.await(); true } == null) {
+            if (withTimeoutOrNull(15_000.milliseconds) {
+                    connected.await()
+                    true
+                } == null
+            ) {
                 error("Bluetooth connection timed out.")
             }
             val connection = requireNotNull(gatt)
             operation("services") { connection.discoverServices() }
-            val service = connection.getService(RowerProtocol.service)
-                ?: error("Rower service not found.")
+            val service =
+                connection.getService(RowerProtocol.service)
+                    ?: error("Rower service not found.")
             writer = service.getCharacteristic(RowerProtocol.write)
                 ?: error("Rower write characteristic not found.")
-            val notify = service.getCharacteristic(RowerProtocol.notify)
-                ?: error("Rower notification characteristic not found.")
+            val notify =
+                service.getCharacteristic(RowerProtocol.notify)
+                    ?: error("Rower notification characteristic not found.")
             if (!connection.setCharacteristicNotification(notify, true)) {
                 error("Could not enable rower notifications.")
             }
-            val descriptor = notify.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
-                ?: error("Rower notification descriptor not found.")
+            val descriptor =
+                notify.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
+                    ?: error("Rower notification descriptor not found.")
             operation("descriptor") {
                 if (Build.VERSION.SDK_INT >= 33) {
                     connection.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
@@ -370,14 +424,21 @@ internal class RowerConnection(
             }
         }
 
-        private suspend fun operation(type: String, start: () -> Boolean) {
+        private suspend fun operation(
+            type: String,
+            start: () -> Boolean,
+        ) {
             check(!disconnected.isCompleted) { "The rower disconnected." }
             val result = CompletableDeferred<Unit>()
             pending = result
             pendingType = type
             try {
                 check(start()) { "Could not start Bluetooth $type." }
-                if (withTimeoutOrNull(5_000.milliseconds) { result.await(); true } == null) {
+                if (withTimeoutOrNull(5_000.milliseconds) {
+                        result.await()
+                        true
+                    } == null
+                ) {
                     error("Bluetooth $type timed out.")
                 }
             } finally {
@@ -386,26 +447,29 @@ internal class RowerConnection(
             }
         }
 
-        private suspend fun send(frames: List<ByteArray>) = writes.withLock {
-            val connection = requireNotNull(gatt)
-            val characteristic = requireNotNull(writer)
-            for (frame in frames) {
-                operation("write") {
-                    if (Build.VERSION.SDK_INT >= 33) {
-                        connection.writeCharacteristic(
-                            characteristic, frame, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                        ) == BluetoothStatusCodes.SUCCESS
-                    } else {
-                        @Suppress("DEPRECATION")
-                        characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                        @Suppress("DEPRECATION")
-                        characteristic.value = frame
-                        @Suppress("DEPRECATION")
-                        connection.writeCharacteristic(characteristic)
+        private suspend fun send(frames: List<ByteArray>) =
+            writes.withLock {
+                val connection = requireNotNull(gatt)
+                val characteristic = requireNotNull(writer)
+                for (frame in frames) {
+                    operation("write") {
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            connection.writeCharacteristic(
+                                characteristic,
+                                frame,
+                                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
+                            ) == BluetoothStatusCodes.SUCCESS
+                        } else {
+                            @Suppress("DEPRECATION")
+                            characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                            @Suppress("DEPRECATION")
+                            characteristic.value = frame
+                            @Suppress("DEPRECATION")
+                            connection.writeCharacteristic(characteristic)
+                        }
                     }
                 }
             }
-        }
 
         suspend fun initialize() {
             for (frames in RowerProtocol.setup) {
@@ -414,7 +478,9 @@ internal class RowerConnection(
                 delay(150.milliseconds)
                 while (SystemClock.elapsedRealtime() < deadline &&
                     SystemClock.elapsedRealtime() - lastNotification < 150
-                ) delay(50.milliseconds)
+                ) {
+                    delay(50.milliseconds)
+                }
             }
         }
 
@@ -427,14 +493,19 @@ internal class RowerConnection(
             }
         }
 
-        suspend fun command(messages: List<List<ByteArray>>, expected: SessionState, required: Boolean = true) {
+        suspend fun command(
+            messages: List<List<ByteArray>>,
+            expected: SessionState,
+            required: Boolean = true,
+        ) {
             val before = version
             send(messages.flatten())
-            val confirmed = withTimeoutOrNull(5_000.milliseconds) {
-                sessionUpdates.first { update ->
-                    update > before && mutableState.value.readings["sessionState"]?.value == expected.code
+            val confirmed =
+                withTimeoutOrNull(5_000.milliseconds) {
+                    sessionUpdates.first { update ->
+                        update > before && mutableState.value.readings["sessionState"]?.value == expected.code
+                    }
                 }
-            }
             if (confirmed == null && required) {
                 error("The rower did not confirm the state change. Check its console before trying again.")
             }
