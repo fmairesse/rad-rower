@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,43 +54,87 @@ class RowerScreenTest {
         compose.runOnIdle { assertEquals(1, requests) }
     }
 
-    @Test fun activeSessionEnablesPauseAndStop() {
-        var pauses = 0
+    @Test fun tapPausesAndOverlayCanResumeOrConfirmStop() {
+        var toggles = 0
         var stops = 0
         val now = SystemClock.elapsedRealtime()
+        var state by mutableStateOf(
+            RowerUiState(
+                ConnectionState.STREAMING,
+                mapOf("sessionState" to Reading(2, now), "powerW" to Reading(300, now)),
+                workoutActive = true,
+            ),
+        )
         compose.setContent {
             RowerScreen(
-                RowerUiState(
-                    ConnectionState.STREAMING,
-                    mapOf("sessionState" to Reading(2, now), "powerW" to Reading(300, now)),
-                ),
+                state,
                 permissionGranted = true,
                 bluetoothEnabled = true,
                 bluetoothAvailable = true,
                 onPermission = {},
                 onEnableBluetooth = {},
                 onRetry = {},
-                onToggle = { pauses++ },
+                onToggle = {
+                    toggles++
+                    state = state.copy(controlling = true)
+                },
                 onStop = { stops++ },
             )
         }
         compose.onAllNodesWithText("Connected to I_RW").assertCountEquals(0)
-        compose.onNodeWithText("Session").assertIsDisplayed()
-        compose.onNodeWithText("Pause").assertIsEnabled().performClick()
-        compose.onNodeWithText("Stop").assertIsEnabled().performClick()
-        compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("300 W"))
+        compose.onAllNodesWithText("Session").assertCountEquals(0)
         compose.onNodeWithText("300 W").assertIsDisplayed()
+        compose.onNodeWithTag("dashboardGrid").performTouchInput { click(center) }
+        compose.onNodeWithText("Restart").assertIsNotEnabled()
+        compose.onNodeWithText("Stop").assertIsNotEnabled()
         compose.runOnIdle {
-            assertEquals(1, pauses)
+            assertEquals(1, toggles)
+            state = state.copy(
+                readings = state.readings + ("sessionState" to Reading(3, SystemClock.elapsedRealtime())),
+                controlling = false,
+            )
+        }
+        compose.onNodeWithText("300 W").assertExists()
+        compose.onNodeWithText("Stop").assertIsEnabled().performClick()
+        compose.onNodeWithText("Confirm stop").assertIsEnabled()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Restart").assertIsEnabled().performClick()
+        compose.onNodeWithText("Restart").assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals(2, toggles)
+            state = state.copy(
+                readings = state.readings + ("sessionState" to Reading(2, SystemClock.elapsedRealtime())),
+                controlling = false,
+            )
+        }
+        compose.onNodeWithTag("pauseOverlay").assertDoesNotExist()
+        compose.onNodeWithTag("dashboardGrid").performTouchInput { click(center) }
+        compose.runOnIdle {
+            state = state.copy(
+                readings = state.readings + ("sessionState" to Reading(3, SystemClock.elapsedRealtime())),
+                controlling = false,
+            )
+        }
+        compose.onNodeWithText("Stop").performClick()
+        compose.onNodeWithText("Confirm stop").performClick()
+        compose.runOnIdle {
+            assertEquals(3, toggles)
             assertEquals(1, stops)
         }
     }
 
-    @Test fun disconnectedWorkoutCanBeStoppedWhileReconnecting() {
+    @Test fun automaticPauseAndDisconnectedWorkoutKeepStopAvailable() {
         var stops = 0
+        var state by mutableStateOf(
+            RowerUiState(
+                connection = ConnectionState.STREAMING,
+                readings = mapOf("sessionState" to Reading(3, SystemClock.elapsedRealtime())),
+                workoutActive = true,
+            ),
+        )
         compose.setContent {
             RowerScreen(
-                RowerUiState(connection = ConnectionState.SCANNING, workoutActive = true),
+                state,
                 permissionGranted = true,
                 bluetoothEnabled = true,
                 bluetoothAvailable = true,
@@ -99,8 +145,45 @@ class RowerScreenTest {
                 onStop = { stops++ },
             )
         }
+        compose.onNodeWithText("Restart").assertIsEnabled()
+        compose.runOnIdle {
+            state = state.copy(connection = ConnectionState.SCANNING, message = "Connection lost.")
+        }
+        compose.onNodeWithText("Searching for I_RW…").assertIsDisplayed()
+        compose.onNodeWithText("Connection lost.").assertIsDisplayed()
+        compose.onNodeWithText("Restart").assertIsNotEnabled()
         compose.onNodeWithText("Stop").assertIsEnabled().performClick()
+        compose.onNodeWithText("Confirm stop").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, stops) }
+    }
+
+    @Test fun ignoredPauseRequestShowsErrorAndAllowsRetry() {
+        var requests = 0
+        val now = SystemClock.elapsedRealtime()
+        compose.setContent {
+            RowerScreen(
+                RowerUiState(
+                    connection = ConnectionState.STREAMING,
+                    readings = mapOf("sessionState" to Reading(2, now)),
+                    workoutActive = true,
+                ),
+                permissionGranted = true,
+                bluetoothEnabled = true,
+                bluetoothAvailable = true,
+                onPermission = {},
+                onEnableBluetooth = {},
+                onRetry = {},
+                onToggle = { requests++ },
+                onStop = {},
+            )
+        }
+        compose.onNodeWithTag("dashboardGrid").performTouchInput { click(center) }
+        compose.onNodeWithText("Waiting for the rower to confirm…").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(10_100)
+        compose.onNodeWithText("The rower did not start the command. Check its connection and try again.")
+            .assertIsDisplayed()
+        compose.onNodeWithTag("dashboardGrid").performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(2, requests) }
     }
 
     @Test fun metricsGridAdaptsToAvailableWidth() {
@@ -196,12 +279,13 @@ class RowerScreenTest {
         compose.onNodeWithText("Retry connection").assertIsDisplayed()
     }
 
-    @Test fun staleSessionDisablesCommands() {
+    @Test fun staleSessionCannotBeResumedButActiveWorkoutCanBeStopped() {
         compose.setContent {
             RowerScreen(
                 RowerUiState(
                     ConnectionState.STREAMING,
                     mapOf("sessionState" to Reading(2, SystemClock.elapsedRealtime() - 6_000)),
+                    workoutActive = true,
                 ),
                 permissionGranted = true,
                 bluetoothEnabled = true,
@@ -214,8 +298,8 @@ class RowerScreenTest {
             )
         }
         compose.onAllNodesWithText("Connected to I_RW").assertCountEquals(0)
-        compose.onNodeWithText("State unavailable").assertIsDisplayed()
-        compose.onNodeWithText("Start").assertIsNotEnabled()
-        compose.onNodeWithText("Stop").assertIsNotEnabled()
+        compose.onAllNodesWithText("State unavailable").assertCountEquals(0)
+        compose.onNodeWithText("Restart").assertIsNotEnabled()
+        compose.onNodeWithText("Stop").assertIsEnabled()
     }
 }

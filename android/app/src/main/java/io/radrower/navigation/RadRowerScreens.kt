@@ -217,7 +217,13 @@ internal fun RadRowerScreens(
         }
         RadRowerScreen.WORKOUT -> RowerScreen(
             state, permissionGranted, bluetoothEnabled, bluetoothAvailable,
-            onPermission, onEnableBluetooth, onRetry, onToggle, onStop,
+            onPermission, onEnableBluetooth, onRetry, onToggle,
+            onStop = {
+                if (state.workoutActive) {
+                    stoppingForHome = true
+                    onStop()
+                }
+            },
         )
         RadRowerScreen.HOME -> HomeScreen(
             state = state,

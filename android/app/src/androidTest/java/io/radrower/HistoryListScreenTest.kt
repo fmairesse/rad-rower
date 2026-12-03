@@ -252,8 +252,9 @@ class HistoryListScreenTest {
         compose.onNodeWithText("RAD ROWER").assertIsDisplayed()
     }
 
-    @Test fun systemBackRequiresConfirmationAndWaitsForWorkoutToStop() {
+    @Test fun systemBackPausesAndOverlayConfirmsStopBeforeReturningHome() {
         var stops = 0
+        var pauses = 0
         var state by mutableStateOf(
             RowerUiState(
                 connection = ConnectionState.STREAMING,
@@ -270,7 +271,10 @@ class HistoryListScreenTest {
                 onPermission = {},
                 onEnableBluetooth = {},
                 onRetry = {},
-                onToggle = {},
+                onToggle = {
+                    pauses++
+                    state = state.copy(controlling = true)
+                },
                 onStop = { stops++ },
                 summary = WorkoutSummary(0, 0.0, 0.0, null),
                 history = MutableStateFlow(HistoryReadState(workouts = emptyList())),
@@ -279,23 +283,38 @@ class HistoryListScreenTest {
             )
         }
         compose.onNodeWithTag("startWorkoutButton").performClick()
-        compose.onNodeWithText("Session").assertIsDisplayed()
+        compose.onNodeWithTag("dashboardGrid").assertIsDisplayed()
         compose.onNodeWithText("Home").assertDoesNotExist()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
                 android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK,
             )
         }
-        compose.onNodeWithText("Stop workout?").assertIsDisplayed()
-        compose.onNodeWithText("Cancel").performClick()
-        compose.onNodeWithText("Session").assertIsDisplayed()
-        compose.runOnIdle { assertEquals(0, stops) }
+        compose.onNodeWithText("Restart").assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals(1, pauses)
+            state = state.copy(
+                controlling = false,
+                readings = mapOf("sessionState" to Reading(3, SystemClock.elapsedRealtime())),
+            )
+        }
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
                 android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK,
             )
         }
-        compose.onNodeWithText("Stop workout").performClick()
+        compose.onNodeWithText("Restart").assertIsEnabled()
+        compose.runOnIdle { assertEquals(1, pauses) }
+        compose.onNodeWithText("Stop").performClick()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
+                android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK,
+            )
+        }
+        compose.onNodeWithText("Restart").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, stops) }
+        compose.onNodeWithText("Stop").performClick()
+        compose.onNodeWithText("Confirm stop").performClick()
         compose.onNodeWithText("Stopping workout…").assertIsDisplayed()
         compose.onNodeWithTag("startWorkoutButton").assertDoesNotExist()
         compose.runOnIdle {
@@ -308,7 +327,7 @@ class HistoryListScreenTest {
         compose.onNodeWithText("Workout saved, but the rower did not confirm stopping.").assertIsDisplayed()
     }
 
-    @Test fun systemBackFromPausedWorkoutDuringCommandWaitsForCommand() {
+    @Test fun systemBackFromPausedWorkoutDuringCommandStaysPaused() {
         var state by mutableStateOf(
             RowerUiState(
                 connection = ConnectionState.STREAMING,
@@ -341,9 +360,11 @@ class HistoryListScreenTest {
                 android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK,
             )
         }
-        compose.onNodeWithText("Stop workout").assertIsNotEnabled()
+        compose.onNodeWithText("Stop").assertIsNotEnabled()
+        compose.onNodeWithText("Restart").assertIsNotEnabled()
         compose.runOnIdle { state = state.copy(controlling = false) }
-        compose.onNodeWithText("Stop workout").assertIsEnabled().performClick()
+        compose.onNodeWithText("Stop").assertIsEnabled().performClick()
+        compose.onNodeWithText("Confirm stop").performClick()
         compose.runOnIdle { assertEquals(1, stops) }
     }
 
@@ -509,7 +530,7 @@ class HistoryListScreenTest {
             )
         }
         compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithText("Session").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("dashboardGrid").fetchSemanticsNodes().isNotEmpty()
         }
         compose.runOnIdle { assertEquals(1, starts.get()) }
     }
@@ -581,7 +602,7 @@ class HistoryListScreenTest {
             )
         }
         compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithText("Session").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("dashboardGrid").fetchSemanticsNodes().isNotEmpty()
         }
         compose.runOnIdle { assertEquals(0, starts) }
     }
