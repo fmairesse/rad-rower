@@ -2,6 +2,9 @@ package io.radrower.navigation
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,10 +47,77 @@ internal fun RadRowerScreens(
     deleteError: String? = null,
 ) {
     var screen by rememberSaveable { mutableStateOf(RadRowerScreen.HOME) }
-    var historyReturnScreen by rememberSaveable { mutableStateOf(RadRowerScreen.HOME) }
     var startRequestStage by rememberSaveable { mutableStateOf(StartRequestStage.NONE) }
+    var showStopConfirmation by rememberSaveable { mutableStateOf(false) }
+    var stoppingForHome by rememberSaveable { mutableStateOf(false) }
+    var showControlInProgress by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = screen != RadRowerScreen.HOME) {
-        screen = if (screen == RadRowerScreen.HISTORY) historyReturnScreen else RadRowerScreen.HOME
+        when {
+            stoppingForHome -> Unit
+            state.workoutActive -> showStopConfirmation = true
+            state.controlling -> showControlInProgress = true
+            else -> {
+                screen = RadRowerScreen.HOME
+                startRequestStage = StartRequestStage.NONE
+            }
+        }
+    }
+
+    LaunchedEffect(stoppingForHome, state.workoutActive, state.connection) {
+        if (stoppingForHome && !state.workoutActive && state.connection == ConnectionState.DISCONNECTED) {
+            stoppingForHome = false
+            startRequestStage = StartRequestStage.NONE
+            screen = RadRowerScreen.HOME
+        }
+    }
+
+    if (showStopConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showStopConfirmation = false },
+            title = { Text("Stop workout?") },
+            text = {
+                Text(
+                    if (state.controlling) "Wait for the rower to finish the current command."
+                    else "Stop the workout and return to the home screen?",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.controlling,
+                    onClick = {
+                        showStopConfirmation = false
+                        if (state.workoutActive) {
+                            stoppingForHome = true
+                            onStop()
+                        } else {
+                            startRequestStage = StartRequestStage.NONE
+                            screen = RadRowerScreen.HOME
+                        }
+                    },
+                ) { Text("Stop workout") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopConfirmation = false }) { Text("Cancel") }
+            },
+        )
+    }
+    if (showControlInProgress) {
+        AlertDialog(
+            onDismissRequest = { showControlInProgress = false },
+            title = { Text("Command in progress") },
+            text = { Text("Wait for the rower to finish the current command before leaving.") },
+            confirmButton = {
+                TextButton(onClick = { showControlInProgress = false }) { Text("OK") }
+            },
+        )
+    }
+    if (stoppingForHome) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Stopping workout…") },
+            text = { Text("Waiting for the workout to be saved.") },
+            confirmButton = {},
+        )
     }
 
     fun openWorkoutAndStartWhenSafe() {
@@ -111,15 +181,13 @@ internal fun RadRowerScreens(
         RadRowerScreen.HISTORY -> {
             val historyState by history.collectAsStateWithLifecycle()
             HistoryListScreen(
-                historyState.workouts, storageError ?: historyState.error, { screen = historyReturnScreen },
+                historyState.workouts, storageError ?: historyState.error,
                 exportMessage, exportEnabled, onExportEnabledChange, onDeleteWorkout, deleteError,
-                backLabel = if (historyReturnScreen == RadRowerScreen.HOME) "Back to home" else "Back to workout",
             )
         }
         RadRowerScreen.WORKOUT -> RowerScreen(
             state, permissionGranted, bluetoothEnabled, bluetoothAvailable,
             onPermission, onEnableBluetooth, onRetry, onToggle, onStop,
-            onHome = { screen = RadRowerScreen.HOME },
         )
         RadRowerScreen.HOME -> HomeScreen(
             state = state,
@@ -149,7 +217,6 @@ internal fun RadRowerScreens(
                 }
             },
             onHistory = {
-                historyReturnScreen = RadRowerScreen.HOME
                 screen = RadRowerScreen.HISTORY
             },
         )

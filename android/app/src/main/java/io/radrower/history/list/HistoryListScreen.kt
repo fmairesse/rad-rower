@@ -13,7 +13,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -41,13 +40,11 @@ import java.util.Locale
 internal fun HistoryListScreen(
     workouts: List<Workout>?,
     storageError: String?,
-    onBack: () -> Unit,
     exportMessage: String? = null,
     exportEnabled: Boolean = true,
     onExportEnabledChange: (Boolean) -> Unit = {},
     onDeleteWorkout: (String) -> Unit,
     deleteError: String? = null,
-    backLabel: String = "Back to workout",
 ) {
     val history = workouts?.filter { it.status != "recording" }
     var selectedWorkoutId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -78,7 +75,6 @@ internal fun HistoryListScreen(
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onBack) { Text(backLabel) }
                     Text("Workout history", style = MaterialTheme.typography.headlineMedium)
                     Row(
                         modifier = Modifier.fillMaxWidth(),

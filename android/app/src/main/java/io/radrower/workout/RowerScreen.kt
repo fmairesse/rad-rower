@@ -75,7 +75,6 @@ internal fun RowerScreen(
     onRetry: () -> Unit,
     onToggle: () -> Unit,
     onStop: () -> Unit,
-    onHome: () -> Unit = {},
 ) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
@@ -122,12 +121,6 @@ internal fun RowerScreen(
                 horizontalArrangement = Arrangement.spacedBy(spacing),
                 verticalArrangement = Arrangement.spacedBy(spacing),
             ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    OutlinedButton(onClick = onHome) { Text("Home") }
-                }
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text("RADROWER", style = MaterialTheme.typography.headlineMedium)
-                }
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text("ProForm Sport RL", style = MaterialTheme.typography.titleMedium)
                 }
