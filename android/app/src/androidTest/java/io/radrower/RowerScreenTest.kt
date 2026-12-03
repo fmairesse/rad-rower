@@ -208,52 +208,75 @@ class RowerScreenTest {
             }
         }
 
-        @Test fun resistanceDisplaysTheDeviceMaximum() {
-            val now = SystemClock.elapsedRealtime()
-            compose.setContent {
-                RowerScreen(
-                    RowerUiState(
-                        connection = ConnectionState.STREAMING,
-                        readings = mapOf(
-                            "sessionState" to Reading(2, now),
-                            "resistanceLevel" to Reading(32, now),
-                        ),
-                        maxResistanceLevel = 32,
-                    ),
-                    permissionGranted = true,
-                    bluetoothEnabled = true,
-                    bluetoothAvailable = true,
-                    onPermission = {},
-                    onEnableBluetooth = {},
-                    onRetry = {},
-                    onToggle = {},
-                    onStop = {},
-                )
-            }
-            compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("Resistance"))
-            compose.onNodeWithText("32 / 32").assertIsDisplayed()
-        }
-
         fun bounds(label: String) = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot
 
-        compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("Pace"))
         val power = bounds("Power")
         val elapsedS = bounds("Elapsed time")
-        val pace = bounds("Pace")
+        val distance = bounds("Distance")
         assertEquals(power.top, elapsedS.top, 0.5f)
         assertTrue(elapsedS.left > power.left)
-        assertTrue(pace.top > power.top)
+        assertTrue(distance.top > power.top)
 
         compose.runOnIdle { width = 700.dp }
         compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("Cadence"))
         val widePower = bounds("Power")
         val wideDistance = bounds("Distance")
+        val wideHeartRate = bounds("Heart rate")
         val widePace = bounds("Pace")
         val wideCadence = bounds("Cadence")
         assertEquals(widePower.top, wideDistance.top, 0.5f)
         assertTrue(wideDistance.left > widePower.left)
-        assertTrue(widePace.top > widePower.top)
-        assertTrue(wideCadence.top > widePace.top)
+        assertTrue(wideHeartRate.top > widePower.top)
+        assertEquals(wideHeartRate.top, wideCadence.top, 0.5f)
+        assertEquals(wideCadence.top, widePace.top, 0.5f)
+        assertTrue(wideCadence.top > widePower.top)
+    }
+
+    @Test fun displaysSelectedMetricsAndTheirAvailability() {
+        val now = SystemClock.elapsedRealtime()
+        var state by mutableStateOf(
+            RowerUiState(
+                connection = ConnectionState.STREAMING,
+                readings = mapOf(
+                    "sessionState" to Reading(2, now),
+                    "powerW" to Reading(300, now - 6_000),
+                    "elapsedS" to Reading(null, now),
+                    "distanceM" to Reading(500, now),
+                    "cadenceSpm" to Reading(26, now),
+                    "paceSPer500M" to Reading(132, now),
+                    "resistanceLevel" to Reading(32, now),
+                ),
+                workoutActive = true,
+            ),
+        )
+        compose.setContent {
+            RowerScreen(
+                state,
+                permissionGranted = true,
+                bluetoothEnabled = true,
+                bluetoothAvailable = true,
+                onPermission = {},
+                onEnableBluetooth = {},
+                onRetry = {},
+                onToggle = {},
+                onStop = {},
+            )
+        }
+        compose.onNodeWithText("300 W").assertIsDisplayed()
+        compose.onNodeWithText("Last value · not up to date").assertIsDisplayed()
+        compose.onNodeWithText("Value unavailable").assertIsDisplayed()
+        compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("Heart rate"))
+        compose.onNodeWithText("500 m").assertIsDisplayed()
+        compose.onNodeWithText("Waiting for data").assertIsDisplayed()
+        compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("Pace"))
+        compose.onNodeWithText("26 str/min").assertIsDisplayed()
+        compose.onNodeWithText("2:12 / 500 m").assertIsDisplayed()
+        compose.onAllNodesWithText("Resistance").assertCountEquals(0)
+
+        compose.runOnIdle {
+            state = state.copy(readings = state.readings + ("paceSPer500M" to Reading(125, SystemClock.elapsedRealtime())))
+        }
+        compose.onNodeWithText("2:05 / 500 m").assertIsDisplayed()
     }
 
     @Test fun errorsAndConnectionRecoveryRemainVisibleWithoutConnectionCard() {

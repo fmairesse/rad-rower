@@ -5,18 +5,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -37,37 +30,11 @@ import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.Reading
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
-import io.radrower.ui.formatMetric
 import io.radrower.ui.theme.RadRowerTheme
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
-private data class MetricDefinition(
-    val key: String,
-    val label: String,
-    val unit: String,
-    val note: String = "",
-)
-
 private enum class PendingControl { PAUSE, RESUME }
-
-private val metrics =
-    listOf(
-        MetricDefinition("powerW", "Power", "W"),
-        MetricDefinition("elapsedS", "Elapsed time", ""),
-        MetricDefinition("distanceM", "Distance", "m"),
-        MetricDefinition("paceSPer500M", "Pace", "/ 500 m"),
-        MetricDefinition("averagePace", "Average pace", "/ 500 m", "Unvalidated metric"),
-        MetricDefinition("heartRateBpm", "Heart rate", "bpm"),
-        MetricDefinition("cadenceSpm", "Cadence", "str/min"),
-        MetricDefinition("strokesCount", "Stroke count", "strokes"),
-        MetricDefinition("speedKmh", "Speed", "km/h", "Calculated from pace"),
-        MetricDefinition("resistanceLevel", "Resistance", ""),
-        MetricDefinition("caloriesKcal", "Calories", "kcal"),
-        MetricDefinition("paused", "Paused time", "", "Unvalidated metric"),
-        MetricDefinition("caloriesPerHour", "Estimated burn", "kcal/h", "Unvalidated metric"),
-        MetricDefinition("averageWatts", "Average power", "W", "Unvalidated metric"),
-    )
 
 @Composable
 internal fun RowerScreen(
@@ -182,13 +149,17 @@ internal fun RowerScreen(
             }
         }
     Scaffold { padding ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
-            val spacing = 12.dp
-            val availableWidth = maxWidth - 32.dp
-            val columns = maxOf(2, ((availableWidth + spacing) / (160.dp + spacing)).toInt())
+        Box(Modifier.fillMaxSize().padding(padding)) {
             val dashboardInteraction = remember { MutableInteractionSource() }
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
+            RowerMetrics(
+                state = state,
+                now = now,
+                showMetrics = sessionState == SessionState.IN_PROGRESS || sessionState == SessionState.PAUSED ||
+                    (state.workoutActive && state.readings.isNotEmpty()),
+                showHeader = !showOverlay && (
+                    state.connection != ConnectionState.STREAMING || !permissionGranted ||
+                        !bluetoothEnabled || !bluetoothAvailable || state.message != null || controlError != null
+                    ),
                 modifier =
                     Modifier.fillMaxSize().testTag("dashboardGrid").clickable(
                         interactionSource = dashboardInteraction,
@@ -196,88 +167,22 @@ internal fun RowerScreen(
                         enabled = canPause,
                         onClick = { requestToggle(PendingControl.PAUSE) },
                     ),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(spacing),
-                verticalArrangement = Arrangement.spacedBy(spacing),
             ) {
-                if (!showOverlay && (
-                        state.connection != ConnectionState.STREAMING || !permissionGranted ||
-                            !bluetoothEnabled || !bluetoothAvailable || state.message != null || controlError != null
-                    )
-                ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (state.connection != ConnectionState.STREAMING || !permissionGranted ||
-                                !bluetoothEnabled || !bluetoothAvailable
-                            ) {
-                                Text(status, style = MaterialTheme.typography.titleMedium)
-                                if (!permissionGranted && bluetoothAvailable) {
-                                    Button(onClick = onPermission) { Text("Allow Bluetooth") }
-                                } else if (!bluetoothEnabled && bluetoothAvailable) {
-                                    Button(onClick = onEnableBluetooth) { Text("Turn on Bluetooth") }
-                                } else if (state.connection == ConnectionState.DISCONNECTED && bluetoothAvailable) {
-                                    Button(onClick = onRetry) { Text("Retry connection") }
-                                }
-                            }
-                            state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                            controlError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.connection != ConnectionState.STREAMING || !permissionGranted ||
+                        !bluetoothEnabled || !bluetoothAvailable
+                    ) {
+                        Text(status, style = MaterialTheme.typography.titleMedium)
+                        if (!permissionGranted && bluetoothAvailable) {
+                            Button(onClick = onPermission) { Text("Allow Bluetooth") }
+                        } else if (!bluetoothEnabled && bluetoothAvailable) {
+                            Button(onClick = onEnableBluetooth) { Text("Turn on Bluetooth") }
+                        } else if (state.connection == ConnectionState.DISCONNECTED && bluetoothAvailable) {
+                            Button(onClick = onRetry) { Text("Retry connection") }
                         }
                     }
-                }
-                if (sessionState == SessionState.IN_PROGRESS || sessionState == SessionState.PAUSED ||
-                    (state.workoutActive && state.readings.isNotEmpty())
-                ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text("Live metrics", style = MaterialTheme.typography.titleLarge)
-                    }
-                    items(metrics, key = { it.key }) { definition ->
-                        val reading = state.readings[definition.key]
-                        val unit = if (definition.key == "resistanceLevel") {
-                            state.maxResistanceLevel?.let { "/ $it" } ?: ""
-                        } else {
-                            definition.unit
-                        }
-                        val stale =
-                            reading != null &&
-                                (state.connection != ConnectionState.STREAMING || now - reading.receivedAt > 5_000)
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp)) {
-                                Text(definition.label, style = MaterialTheme.typography.labelLarge)
-                                Text(
-                                    "${formatMetric(definition.key, reading?.value)} $unit",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                )
-                                Text(
-                                    when {
-                                        reading == null -> {
-                                            "Waiting for data"
-                                        }
-
-                                        stale -> {
-                                            "Last value · not up to date"
-                                        }
-
-                                        reading.value == null && definition.key == "resistanceLevel" -> {
-                                            "Level not reported by the rower"
-                                        }
-
-                                        reading.value == null -> {
-                                            "Value unavailable"
-                                        }
-
-                                        definition.note.isNotEmpty() -> {
-                                            definition.note
-                                        }
-
-                                        else -> {
-                                            "Data from the rower"
-                                        }
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-                    }
+                    state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    controlError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             }
             if (showOverlay) {
