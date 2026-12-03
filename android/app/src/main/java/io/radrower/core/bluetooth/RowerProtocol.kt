@@ -74,7 +74,7 @@ internal object RowerProtocol {
     data class TelemetryDetails(
         val heartRateBpm: Int,
         val averageHeartRateBpm: Int,
-        val sessionState: Int,
+        val sessionState: SessionState,
         val elapsedS: Int,
         val caloriesKcal: Double,
         val averageWatts: Int,
@@ -115,7 +115,7 @@ internal object RowerProtocol {
                     TelemetryDetails(
                         heartRateBpm = body.u8(17),
                         averageHeartRateBpm = body.u8(18),
-                        sessionState = body.u8(25),
+                        sessionState = SessionState.fromCode(body.u8(25)),
                         elapsedS = body.u16(21),
                         caloriesKcal = body.u32(34) / 100000.0,
                         averageWatts = body.u8(40),

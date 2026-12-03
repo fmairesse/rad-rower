@@ -59,7 +59,7 @@ internal fun rowerMetricsValues(metrics: RowerProtocol.Metrics): Map<String, Any
             metrics.details?.let { details ->
                 put("heartRateBpm", details.heartRateBpm)
                 put("averageHeartRateBpm", details.averageHeartRateBpm)
-                put("sessionState", details.sessionState)
+                put("sessionState", details.sessionState.code)
                 put("elapsedS", details.elapsedS)
                 put("caloriesKcal", details.caloriesKcal)
                 put("averageWatts", details.averageWatts)
@@ -113,7 +113,8 @@ internal data class RowerUiState(
     val workoutActive: Boolean = false,
 ) {
     fun sessionState(now: Long): SessionState? =
-        SessionState.fromCode(readings["sessionState"]?.takeIf { now - it.receivedAt <= 5_000 }?.value as? Int)
+        (readings["sessionState"]?.takeIf { now - it.receivedAt <= 5_000 }?.value as? Int)
+            ?.let(SessionState::fromCode)
 }
 
 internal fun bluetoothPermissions(): Array<String> =

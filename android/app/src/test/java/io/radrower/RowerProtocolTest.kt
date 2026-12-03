@@ -1,6 +1,8 @@
 package io.radrower
 
 import io.radrower.core.bluetooth.RowerProtocol
+import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.bluetooth.normalizeRowerMetrics
 import io.radrower.core.bluetooth.rowerMetricsValues
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,7 +68,7 @@ class RowerProtocolTest {
         assertEquals(1234, metrics.distanceM)
         assertEquals(24, metrics.resistanceLevel)
         val details = requireNotNull(metrics.details)
-        assertEquals(3, details.sessionState)
+        assertEquals(SessionState.PAUSED, details.sessionState)
         assertEquals(132, details.heartRateBpm)
         assertEquals(121, details.averageHeartRateBpm)
         assertEquals(300, details.elapsedS)
@@ -83,6 +85,29 @@ class RowerProtocolTest {
             ),
             rowerMetricsValues(metrics),
         )
+    }
+
+    @Test fun decodesSessionStatesAndDefaultsUnknownCodesToIdle() {
+        for ((code, expected) in listOf(
+            1 to SessionState.IDLE,
+            2 to SessionState.IN_PROGRESS,
+            3 to SessionState.PAUSED,
+            4 to SessionState.FINISHED,
+            10 to SessionState.IDLE,
+            0 to SessionState.IDLE,
+            255 to SessionState.IDLE,
+        )) {
+            val body = telemetry().apply { this[25] = code.toByte() }
+            val telemetry = RowerProtocol.decodeMessage(body) as RowerProtocol.Telemetry
+            val details = requireNotNull(telemetry.details)
+            assertEquals(expected, details.sessionState)
+            val values = rowerMetricsValues(telemetry)
+            assertEquals(expected.code, values["sessionState"])
+            assertEquals(
+                expected.code,
+                normalizeRowerMetrics(values, previousResistanceLevel = 1).values["sessionState"],
+            )
+        }
     }
 
     @Test fun rejectsCorruptAndOutOfOrderFramesAndRecovers() {
