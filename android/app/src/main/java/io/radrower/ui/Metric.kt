@@ -85,6 +85,7 @@ internal fun MetricWithTextLegend(
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.Bottom,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
         ) {
             Text(
                 text = value,

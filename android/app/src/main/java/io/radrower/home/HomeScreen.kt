@@ -10,14 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +40,6 @@ import io.radrower.ui.theme.Typography
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.time.Instant
-import java.time.Period
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.time.Duration.Companion.minutes
@@ -53,9 +49,9 @@ internal fun canAutomaticallyStartWorkout(
     nowElapsedMs: Long,
 ): Boolean =
     state.connection == ConnectionState.STREAMING &&
-            !state.controlling &&
-            !state.workoutActive &&
-            state.sessionState(nowElapsedMs) == SessionState.IDLE
+        !state.controlling &&
+        !state.workoutActive &&
+        state.sessionState(nowElapsedMs) == SessionState.IDLE
 
 private fun formatFirstWorkoutDate(startedAt: Instant): String {
     val zone = ZoneId.systemDefault()
@@ -65,54 +61,11 @@ private fun formatFirstWorkoutDate(startedAt: Instant): String {
         .toString()
 }
 
-internal fun formatHistorySpan(
-    startedAtEpochMs: Long,
-    nowEpochMs: Long,
-): String {
-    val zone = ZoneId.systemDefault()
-    val startDate = Instant.ofEpochMilli(startedAtEpochMs).atZone(zone).toLocalDate()
-    val endDate =
-        Instant.ofEpochMilli(maxOf(startedAtEpochMs, nowEpochMs)).atZone(zone).toLocalDate()
-    val period = Period.between(startDate, endDate)
-    if (period.isZero) return "today"
-    val parts =
-        when {
-            period.years > 0 -> {
-                listOfNotNull(
-                    "${period.years} ${plural(period.years, "year")}",
-                    period.months.takeIf { it > 0 }?.let { "$it ${plural(it, "month")}" },
-                )
-            }
-
-            period.months > 0 -> {
-                listOfNotNull(
-                    "${period.months} ${plural(period.months, "month")}",
-                    period.days.takeIf { it > 0 }?.let { "$it ${plural(it, "day")}" },
-                )
-            }
-
-            period.days > 0 -> {
-                listOf("${period.days} ${plural(period.days, "day")}")
-            }
-
-            else -> {
-                listOf("less than a day")
-            }
-        }
-    return "in the last ${parts.joinToString(", ")}"
-}
-
-private fun plural(
-    value: Int,
-    unit: String,
-) = if (value == 1) unit else "${unit}s"
-
 internal fun formatTotalWorkoutTime(seconds: Double): String {
     val totalMinutes = (seconds / 60.0).toLong()
     return String.format(Locale.getDefault(), "%d h %02d min", totalMinutes / 60, totalMinutes % 60)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(
     state: RowerUiState,
@@ -133,7 +86,7 @@ internal fun HomeScreen(
     }
     val connectionInProgress =
         state.connection != ConnectionState.DISCONNECTED &&
-                state.connection != ConnectionState.STREAMING
+            state.connection != ConnectionState.STREAMING
     val bluetoothStatus =
         when {
             state.connection == ConnectionState.STREAMING -> "Bluetooth connected"
@@ -145,9 +98,12 @@ internal fun HomeScreen(
 
     Scaffold(
         bottomBar = {
-            Row(modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 20.dp)) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 20.dp),
+            ) {
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
                     summary?.firstWorkoutAt?.let { "Since ${formatFirstWorkoutDate(it)}" }
@@ -174,13 +130,15 @@ internal fun HomeScreen(
             Text(
                 "RAD ROWER",
                 style = Typography.displayLarge,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
+                modifier = Modifier.align(Alignment.CenterHorizontally),
             )
             RadRowerCard(modifier = Modifier.fillMaxWidth()) {
                 MetricWithTextLegend(
                     value =
                         summary?.let {
-                            NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }
+                            NumberFormat
+                                .getNumberInstance()
+                                .apply { maximumFractionDigits = 2 }
                                 .format(
                                     (it.distanceM / 1_000.0).toLong(),
                                 )
@@ -189,12 +147,12 @@ internal fun HomeScreen(
                     unit = "km",
                     legend = "ODO",
                     styles = MetricWithTextLegendStyles.heading1,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 RadRowerCard(modifier = Modifier.weight(1f)) {
                     MetricWithTextLegend(
@@ -217,9 +175,10 @@ internal fun HomeScreen(
                 onClick = onStartWorkout,
                 enabled = bluetoothAvailable && !connectionInProgress,
                 shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("startWorkoutButton"),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .testTag("startWorkoutButton"),
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -228,7 +187,7 @@ internal fun HomeScreen(
                     Text(
                         "START",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
                     )
                     if (connectionInProgress) {
                         Row(
@@ -237,7 +196,7 @@ internal fun HomeScreen(
                         ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
+                                strokeWidth = 2.dp,
                             )
                             Text("Connecting…")
                         }
