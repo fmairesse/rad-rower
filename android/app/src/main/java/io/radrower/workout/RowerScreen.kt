@@ -27,7 +27,8 @@ import androidx.compose.ui.tooling.preview.AndroidUiModes
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.radrower.core.bluetooth.ConnectionState
-import io.radrower.core.bluetooth.Reading
+import io.radrower.core.bluetooth.MetricReading
+import io.radrower.core.bluetooth.RowerReadings
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.ui.theme.RadRowerTheme
@@ -66,7 +67,7 @@ internal fun RowerScreen(
     var confirmingStop by rememberSaveable { mutableStateOf(false) }
     val showOverlay =
         sessionState == SessionState.PAUSED ||
-            (state.workoutActive && (!connected || sessionState == null)) ||
+            (state.workoutActive && (!connected || sessionState == null || sessionState == SessionState.UNKNOWN)) ||
             pendingControl != null
     val canPause = ready && sessionState == SessionState.IN_PROGRESS && pendingControl == null
 
@@ -154,11 +155,13 @@ internal fun RowerScreen(
             RowerMetrics(
                 state = state,
                 now = now,
-                showMetrics = sessionState == SessionState.IN_PROGRESS || sessionState == SessionState.PAUSED ||
-                    (state.workoutActive && state.readings.isNotEmpty()),
-                showHeader = !showOverlay && (
-                    state.connection != ConnectionState.STREAMING || !permissionGranted ||
-                        !bluetoothEnabled || !bluetoothAvailable || state.message != null || controlError != null
+                showMetrics =
+                    sessionState == SessionState.IN_PROGRESS || sessionState == SessionState.PAUSED ||
+                        (state.workoutActive && !state.readings.isEmpty),
+                showHeader =
+                    !showOverlay && (
+                        state.connection != ConnectionState.STREAMING || !permissionGranted ||
+                            !bluetoothEnabled || !bluetoothAvailable || state.message != null || controlError != null
                     ),
                 modifier =
                     Modifier.fillMaxSize().testTag("dashboardGrid").clickable(
@@ -216,7 +219,7 @@ private fun previewSession(
 ): RowerUiState =
     RowerUiState(
         connection = ConnectionState.STREAMING,
-        readings = mapOf("sessionState" to Reading(session.code, now)),
+        readings = RowerReadings(sessionState = MetricReading(session, now)),
         workoutActive = session == SessionState.IN_PROGRESS || session == SessionState.PAUSED,
     )
 
@@ -274,9 +277,9 @@ private fun RowerDisconnectedPreview() {
         previewSession(now, SessionState.IN_PROGRESS).copy(
             connection = ConnectionState.DISCONNECTED,
             readings =
-                mapOf(
-                    "sessionState" to Reading(SessionState.IN_PROGRESS.code, now),
-                    "powerW" to Reading(142, now),
+                RowerReadings(
+                    sessionState = MetricReading(SessionState.IN_PROGRESS, now),
+                    powerW = MetricReading(142.0, now),
                 ),
             message = "Connection lost.",
         )
@@ -320,22 +323,22 @@ private fun RowerInProgressPreview() {
     RowerScreenPreview { now ->
         previewSession(now, SessionState.IN_PROGRESS).copy(
             readings =
-                mapOf(
-                    "sessionState" to Reading(SessionState.IN_PROGRESS.code, now),
-                    "powerW" to Reading(142, now),
-                    "elapsedS" to Reading(310, now),
-                    "distanceM" to Reading(1_250, now),
-                    "paceSPer500M" to Reading(132, now),
-                    "averagePace" to Reading(145, now),
-                    "heartRateBpm" to Reading(128, now),
-                    "cadenceSpm" to Reading(26, now),
-                    "strokesCount" to Reading(68, now),
-                    "speedKmh" to Reading(13.6, now),
-                    "resistanceLevel" to Reading(12, now),
-                    "caloriesKcal" to Reading(42, now),
-                    "paused" to Reading(0, now),
-                    "caloriesPerHour" to Reading(487, now),
-                    "averageWatts" to Reading(136, now),
+                RowerReadings(
+                    sessionState = MetricReading(SessionState.IN_PROGRESS, now),
+                    powerW = MetricReading(142.0, now),
+                    elapsedS = MetricReading(310.0, now),
+                    distanceM = MetricReading(1_250.0, now),
+                    paceSPer500M = MetricReading(132.0, now),
+                    averagePace = MetricReading(145.0, now),
+                    heartRateBpm = MetricReading(128, now),
+                    cadenceSpm = MetricReading(26.0, now),
+                    strokesCount = MetricReading(68.0, now),
+                    speedKmh = MetricReading(13.6, now),
+                    resistanceLevel = MetricReading(12, now),
+                    caloriesKcal = MetricReading(42.0, now),
+                    paused = MetricReading(0.0, now),
+                    caloriesPerHour = MetricReading(487.0, now),
+                    averageWatts = MetricReading(136.0, now),
                 ),
         )
     }
@@ -382,13 +385,13 @@ private fun RowerMetricAvailabilityPreview() {
     RowerScreenPreview { now ->
         previewSession(now, SessionState.IN_PROGRESS).copy(
             readings =
-                mapOf(
-                    "sessionState" to Reading(SessionState.IN_PROGRESS.code, now),
-                    "powerW" to Reading(142, now - 6_000),
-                    "elapsedS" to Reading(null, now),
-                    "cadenceSpm" to Reading(26, now),
-                    "speedKmh" to Reading(13.6, now),
-                    "resistanceLevel" to Reading(null, now),
+                RowerReadings(
+                    sessionState = MetricReading(SessionState.IN_PROGRESS, now),
+                    powerW = MetricReading(142.0, now - 6_000),
+                    elapsedS = MetricReading(null, now),
+                    cadenceSpm = MetricReading(26.0, now),
+                    speedKmh = MetricReading(13.6, now),
+                    resistanceLevel = MetricReading(null, now),
                 ),
         )
     }

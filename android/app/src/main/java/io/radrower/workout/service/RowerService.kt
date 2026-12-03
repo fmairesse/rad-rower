@@ -19,7 +19,9 @@ import io.radrower.RadRowerApplication
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.RowerClient
 import io.radrower.core.bluetooth.RowerDevice
+import io.radrower.core.bluetooth.RowerMetricUpdate
 import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.bluetooth.createRowerDevice
 import io.radrower.workout.TrackingEnd
 import io.radrower.workout.WorkoutRecorder
@@ -106,11 +108,12 @@ internal class RowerService : Service() {
         client = app.rowerService
         client.service = this
         recorder = app.recorder
-        rower = createRowerDevice(this, scope, onMetrics = { metrics ->
+        rower = createRowerDevice(this, scope, onMetrics = { metrics: RowerMetricUpdate ->
             if (acceptingMetrics) {
-                when (metrics["sessionState"]) {
-                    2, 3 -> workoutActive = true
-                    1, 4 -> workoutActive = false
+                when (metrics.sessionState?.value) {
+                    SessionState.IN_PROGRESS, SessionState.PAUSED -> workoutActive = true
+                    SessionState.IDLE, SessionState.FINISHED -> workoutActive = false
+                    SessionState.UNKNOWN, null -> Unit
                 }
                 recorder.record(metrics, rower.maxResistanceLevel)
                 updateNotification()

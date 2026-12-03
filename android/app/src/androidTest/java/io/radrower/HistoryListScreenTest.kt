@@ -1,8 +1,10 @@
 package io.radrower
 
 import io.radrower.core.bluetooth.ConnectionState
-import io.radrower.core.bluetooth.Reading
+import io.radrower.core.bluetooth.MetricReading
+import io.radrower.core.bluetooth.RowerReadings
 import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.data.Workout
 import io.radrower.core.data.WorkoutSummary
 import io.radrower.ui.formatMetric
@@ -43,6 +45,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 class HistoryListScreenTest {
     @get:Rule val compose = createComposeRule()
+
+    private fun sessionReadings(code: Int, receivedAt: Long) =
+        RowerReadings(sessionState = MetricReading(SessionState.fromCode(code), receivedAt))
 
     private fun workout(
         id: String,
@@ -258,7 +263,7 @@ class HistoryListScreenTest {
         var state by mutableStateOf(
             RowerUiState(
                 connection = ConnectionState.STREAMING,
-                readings = mapOf("sessionState" to Reading(2, SystemClock.elapsedRealtime())),
+                readings = sessionReadings(2, SystemClock.elapsedRealtime()),
                 workoutActive = true,
             ),
         )
@@ -295,7 +300,7 @@ class HistoryListScreenTest {
             assertEquals(1, pauses)
             state = state.copy(
                 controlling = false,
-                readings = mapOf("sessionState" to Reading(3, SystemClock.elapsedRealtime())),
+                readings = sessionReadings(3, SystemClock.elapsedRealtime()),
             )
         }
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -331,7 +336,7 @@ class HistoryListScreenTest {
         var state by mutableStateOf(
             RowerUiState(
                 connection = ConnectionState.STREAMING,
-                readings = mapOf("sessionState" to Reading(3, SystemClock.elapsedRealtime())),
+                readings = sessionReadings(3, SystemClock.elapsedRealtime()),
                 workoutActive = true,
             ),
         )
@@ -406,7 +411,7 @@ class HistoryListScreenTest {
         var state by mutableStateOf(
             RowerUiState(
                 connection = ConnectionState.STREAMING,
-                readings = mapOf("sessionState" to Reading(1, SystemClock.elapsedRealtime())),
+                readings = sessionReadings(1, SystemClock.elapsedRealtime()),
             ),
         )
         compose.setContent {
@@ -470,7 +475,7 @@ class HistoryListScreenTest {
             compose.onAllNodesWithText("Starting workout…").fetchSemanticsNodes().isEmpty()
         }
         compose.runOnIdle {
-            state = state.copy(readings = mapOf("sessionState" to Reading(1, SystemClock.elapsedRealtime())))
+            state = state.copy(readings = sessionReadings(1, SystemClock.elapsedRealtime()))
         }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(0, starts) }
@@ -516,7 +521,7 @@ class HistoryListScreenTest {
         compose.runOnIdle { assertEquals(0, starts.get()) }
         compose.runOnIdle {
             state = state.copy(
-                readings = mapOf("sessionState" to Reading(1, SystemClock.elapsedRealtime())),
+                readings = sessionReadings(1, SystemClock.elapsedRealtime()),
             )
         }
         compose.waitUntil(timeoutMillis = 5_000) {
@@ -525,7 +530,7 @@ class HistoryListScreenTest {
         compose.onNodeWithText("Session").assertDoesNotExist()
         compose.runOnIdle {
             state = state.copy(
-                readings = mapOf("sessionState" to Reading(2, SystemClock.elapsedRealtime())),
+                readings = sessionReadings(2, SystemClock.elapsedRealtime()),
                 workoutActive = true,
             )
         }
@@ -539,7 +544,7 @@ class HistoryListScreenTest {
         var state by mutableStateOf(
             RowerUiState(
                 connection = ConnectionState.STREAMING,
-                readings = mapOf("sessionState" to Reading(1, SystemClock.elapsedRealtime())),
+                readings = sessionReadings(1, SystemClock.elapsedRealtime()),
             ),
         )
         val starts = AtomicInteger()
@@ -597,7 +602,7 @@ class HistoryListScreenTest {
             bluetoothEnabled = true
             state = RowerUiState(
                 connection = ConnectionState.STREAMING,
-                readings = mapOf("sessionState" to Reading(2, SystemClock.elapsedRealtime())),
+                readings = sessionReadings(2, SystemClock.elapsedRealtime()),
                 workoutActive = true,
             )
         }

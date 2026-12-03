@@ -1,8 +1,11 @@
 package io.radrower
 
 import io.radrower.core.bluetooth.CommandStep
-import io.radrower.core.bluetooth.Reading
+import io.radrower.core.bluetooth.MetricReading
+import io.radrower.core.bluetooth.MetricUpdate
 import io.radrower.core.bluetooth.ProFormSportRlProtocol
+import io.radrower.core.bluetooth.RowerMetricUpdate
+import io.radrower.core.bluetooth.RowerReadings
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.bluetooth.commandSteps
@@ -17,41 +20,53 @@ import org.junit.Test
 
 class SessionControlTest {
     @Test fun stateMustBeRecentAndAvailable() {
-        val state = RowerUiState(readings = mapOf("sessionState" to Reading(2, 1_000)))
+        val state = RowerUiState(
+            readings = RowerReadings(sessionState = MetricReading(SessionState.IN_PROGRESS, 1_000)),
+        )
         assertEquals(SessionState.IN_PROGRESS, state.sessionState(6_000))
         assertNull(state.sessionState(6_001))
         assertNull(RowerUiState().sessionState(1_000))
-        assertNull(RowerUiState(readings = mapOf("sessionState" to Reading(null, 1_000))).sessionState(1_000))
-        assertEquals(SessionState.IDLE, RowerUiState(readings = mapOf("sessionState" to Reading(10, 1_000))).sessionState(1_000))
+        assertNull(RowerUiState(
+            readings = RowerReadings(sessionState = MetricReading(null, 1_000)),
+        ).sessionState(1_000))
+        assertEquals(SessionState.UNKNOWN, SessionState.fromCode(10))
+        assertEquals(SessionState.UNKNOWN, RowerUiState(
+            readings = RowerReadings(sessionState = MetricReading(SessionState.UNKNOWN, 1_000)),
+        ).sessionState(1_000))
     }
 
-    @Test fun bluetoothNormalizationAlwaysProvidesResistanceAndMapsStateTenToIdle() {
+    @Test fun bluetoothNormalizationAlwaysProvidesResistanceAndPreservesTypedState() {
         val normalized = normalizeRowerMetrics(
-            values = mapOf("sessionState" to 10, "resistanceLevel" to null),
+            update = RowerMetricUpdate(
+                sessionState = MetricUpdate(SessionState.IDLE),
+                resistanceLevel = MetricUpdate(null),
+            ),
             previousResistanceLevel = 12,
             maxResistanceLevel = 24,
         )
         assertEquals(12, normalized.resistanceLevel)
-        assertEquals(12, normalized.values["resistanceLevel"])
-        assertEquals(SessionState.IDLE.code, normalized.values["sessionState"])
+        assertEquals(MetricUpdate(12), normalized.update.resistanceLevel)
+        assertEquals(SessionState.IDLE, normalized.update.sessionState?.value)
 
-        val initial = normalizeRowerMetrics(emptyMap(), previousResistanceLevel = 1, maxResistanceLevel = 24)
-        assertEquals(1, initial.values["resistanceLevel"])
+        val initial = normalizeRowerMetrics(RowerMetricUpdate(), previousResistanceLevel = 1, maxResistanceLevel = 24)
+        assertEquals(1, initial.update.resistanceLevel?.value)
     }
 
     @Test fun bluetoothNormalizationUsesTheDeviceMaximum() {
         val valid = normalizeRowerMetrics(
-            mapOf("resistanceLevel" to 32), previousResistanceLevel = 1, maxResistanceLevel = 32,
+            RowerMetricUpdate(resistanceLevel = MetricUpdate(32)),
+            previousResistanceLevel = 1, maxResistanceLevel = 32,
         )
         assertEquals(32, valid.resistanceLevel)
         val invalid = normalizeRowerMetrics(
-            mapOf("resistanceLevel" to 9), previousResistanceLevel = 5, maxResistanceLevel = 8,
+            RowerMetricUpdate(resistanceLevel = MetricUpdate(9)),
+            previousResistanceLevel = 5, maxResistanceLevel = 8,
         )
         assertEquals(5, invalid.resistanceLevel)
     }
 
     @Test fun commandsOnlyExistForValidStates() {
-        for (state in listOf(null, SessionState.FINISHED)) {
+        for (state in listOf(null, SessionState.FINISHED, SessionState.UNKNOWN)) {
             assertNull(commandSteps(state, stop = false))
             assertNull(commandSteps(state, stop = true))
         }

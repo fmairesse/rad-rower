@@ -1,6 +1,7 @@
 package io.radrower.workout
 
 import android.os.SystemClock
+import io.radrower.core.bluetooth.RowerMetricUpdate
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.data.Segment
 import io.radrower.core.data.Workout
@@ -28,7 +29,7 @@ internal class WorkoutRecorder(
 ) {
     private sealed interface Event {
         data class Metrics(
-            val values: Map<String, Any?>,
+            val metrics: RowerMetricUpdate,
             val maxResistanceLevel: Int,
             val timestamp: Instant,
             val monotonicMs: Long,
@@ -47,7 +48,7 @@ internal class WorkoutRecorder(
     val error: StateFlow<String?> = mutableError
     private var current: Workout? = null
     private var currentSegment: Segment? = null
-    private var rowerState: Int? = null
+    private var rowerState: SessionState? = null
     private var lastMonotonicMs: Long? = null
     private var gap: Event.Gap? = null
     private var segmentSequence = -1
@@ -94,9 +95,9 @@ internal class WorkoutRecorder(
         }
     }
 
-    fun record(values: Map<String, Any?>, maxResistanceLevel: Int) {
+    fun record(metrics: RowerMetricUpdate, maxResistanceLevel: Int) {
         val now = Instant.ofEpochMilli(clock())
-        events.trySend(Event.Metrics(values.toMap(), maxResistanceLevel, now, monotonicClock()))
+        events.trySend(Event.Metrics(metrics, maxResistanceLevel, now, monotonicClock()))
     }
 
     fun disconnect() {
@@ -130,36 +131,46 @@ internal class WorkoutRecorder(
     }
 
     private suspend fun record(event: Event.Metrics) {
-        val state = event.values["sessionState"] as? Int
+        val stateUpdate = event.metrics.sessionState
+        val state = stateUpdate?.value
         val priorGap = gap
         if (priorGap != null) {
+            if (stateUpdate == null) return
             if (state == null) return
             val workout = requireNotNull(current)
-            val comparable = listOf("elapsedS" to workout.elapsedS, "distanceM" to workout.distanceM)
-                .mapNotNull { (key, previous) ->
-                    val next = (event.values[key] as? Number)?.toDouble()
-                    if (previous != null && next != null && next.isFinite() && next >= 0) previous to next else null
+            val comparable = listOf(
+                workout.elapsedS to event.metrics.elapsedS?.value,
+                workout.distanceM to event.metrics.distanceM?.value,
+            ).mapNotNull { (previous, next) ->
+                if (previous != null && next != null && next.isFinite() && next >= 0) {
+                    previous to next
+                } else {
+                    null
                 }
-            val continuous = state in listOf(2, 3) && comparable.isNotEmpty() &&
+            }
+            if (state == SessionState.UNKNOWN && comparable.isEmpty()) return
+            val continuous = state in listOf(SessionState.IN_PROGRESS, SessionState.PAUSED, SessionState.UNKNOWN) &&
+                comparable.isNotEmpty() &&
                 comparable.all { (previous, next) -> next >= previous }
             if (!continuous) {
+                if (state == SessionState.UNKNOWN) return
                 interrupt(Event.Disconnect(priorGap.timestamp))
             }
         }
         val previous = current
-        if (previous == null && state !in listOf(2, 3)) {
+        if (previous == null && state !in listOf(SessionState.IN_PROGRESS, SessionState.PAUSED)) {
             if (state != null) rowerState = state
             return
         }
         val workout =
-            previous ?: if (state == 2 || state == 3) {
+            previous ?: if (state == SessionState.IN_PROGRESS || state == SessionState.PAUSED) {
                 Workout(
                     id = UUID.randomUUID().toString(),
                     startedAt = event.timestamp,
                     lastSampleAt = event.timestamp,
                     partial =
-                        state == 3 ||
-                            (rowerState != 1 && ((event.values["elapsedS"] as? Number)?.toDouble() ?: 0.0) > 2),
+                        state == SessionState.PAUSED ||
+                            (rowerState != SessionState.IDLE && (event.metrics.elapsedS?.value ?: 0.0) > 2),
                 )
             } else {
                 return
@@ -170,38 +181,39 @@ internal class WorkoutRecorder(
         }
         val activeMs =
             workout.activeMs +
-                if (previous != null && rowerState == 2 && lastMonotonicMs != null) {
+                if (previous != null &&
+                    (rowerState == SessionState.IN_PROGRESS ||
+                        (rowerState == SessionState.UNKNOWN && currentSegment?.type == "rowing")) &&
+                    lastMonotonicMs != null
+                ) {
                     max(0, event.monotonicMs - requireNotNull(lastMonotonicMs))
                 } else {
                     0
                 }
 
-        fun metric(key: String): Double? =
-            (event.values[key] as? Number)
-                ?.toDouble()
-                ?.takeIf { it.isFinite() }
+        fun metric(value: Double?): Double? = value?.takeIf { it.isFinite() }
 
         fun counter(
-            key: String,
+            value: Double?,
             old: Double?,
         ): Double? {
-            val value = metric(key)
-            return if (value != null && value >= 0) max(old ?: 0.0, value) else old
+            val nextValue = metric(value)
+            return if (nextValue != null && nextValue >= 0) max(old ?: 0.0, nextValue) else old
         }
 
-        val cadenceSpm = metric("cadenceSpm")
-        val validCadence = cadenceSpm != null && cadenceSpm > 0 && sampleState == 2
+        val cadenceSpm = metric(event.metrics.cadenceSpm?.value)
+        val validCadence = cadenceSpm != null && cadenceSpm > 0 && sampleState == SessionState.IN_PROGRESS
         val cadenceTotalSpm = workout.cadenceTotalSpm + if (validCadence) cadenceSpm else 0.0
         val cadenceSampleCount = workout.cadenceSampleCount + if (validCadence) 1 else 0
-        val distanceM = counter("distanceM", workout.distanceM)
-        val elapsedS = counter("elapsedS", workout.elapsedS)
+        val distanceM = counter(event.metrics.distanceM?.value, workout.distanceM)
+        val elapsedS = counter(event.metrics.elapsedS?.value, workout.elapsedS)
         val hasAverage =
             !workout.partial &&
                 distanceM != null && distanceM > 0 &&
                 elapsedS != null && elapsedS > 0
-        val finished = state in listOf(1, 4)
+        val finished = state in listOf(SessionState.IDLE, SessionState.FINISHED)
         require(event.maxResistanceLevel >= 1) { "Maximum resistance level must be positive." }
-        val resistanceLevel = (event.values["resistanceLevel"] as? Number)?.toInt()
+        val resistanceLevel = event.metrics.resistanceLevel?.value
         require(resistanceLevel != null && resistanceLevel in 1..event.maxResistanceLevel) {
             "Bluetooth telemetry must provide a numeric resistance level within the device range."
         }
@@ -223,19 +235,19 @@ internal class WorkoutRecorder(
                 sampleCount = workout.sampleCount + 1,
                 activeMs = activeMs,
                 distanceM = distanceM,
-                caloriesKcal = counter("caloriesKcal", workout.caloriesKcal),
-                strokesCount = counter("strokesCount", workout.strokesCount),
+                caloriesKcal = counter(event.metrics.caloriesKcal?.value, workout.caloriesKcal),
+                strokesCount = counter(event.metrics.strokesCount?.value, workout.strokesCount),
                 elapsedS = elapsedS,
                 cadenceTotalSpm = cadenceTotalSpm,
                 cadenceSampleCount = cadenceSampleCount,
                 averageCadenceSpm =
                     if (cadenceSampleCount > 0) round2(cadenceTotalSpm / cadenceSampleCount) else null,
-                averagePowerW = metric("averageWatts") ?: workout.averagePowerW,
+                averagePowerW = metric(event.metrics.averageWatts?.value) ?: workout.averagePowerW,
                 rowerAveragePaceSPer500M =
-                    metric("averagePace") ?: workout.rowerAveragePaceSPer500M,
-                caloriesPerHour = metric("caloriesPerHour") ?: workout.caloriesPerHour,
+                    metric(event.metrics.averagePace?.value) ?: workout.rowerAveragePaceSPer500M,
+                caloriesPerHour = metric(event.metrics.caloriesPerHour?.value) ?: workout.caloriesPerHour,
                 averageHeartRateBpm =
-                    metric("averageHeartRateBpm")?.toInt()?.takeIf { it > 0 } ?: workout.averageHeartRateBpm,
+                    event.metrics.averageHeartRateBpm?.value?.takeIf { it > 0 } ?: workout.averageHeartRateBpm,
                 averageSpeedKmh = if (hasAverage) round2(distanceM / elapsedS * 3.6) else null,
                 averagePaceSPer500M = if (hasAverage) round2(elapsedS * 500 / distanceM) else null,
             )
@@ -243,21 +255,21 @@ internal class WorkoutRecorder(
             workoutId = workout.id,
             sequence = workout.sampleCount,
             timestamp = event.timestamp,
-            sessionState = sampleState,
-            powerW = metric("powerW"),
-            distanceM = metric("distanceM"),
+            sessionState = sampleState.code,
+            powerW = metric(event.metrics.powerW?.value),
+            distanceM = metric(event.metrics.distanceM?.value),
             resistanceLevel = resistanceLevel,
-            elapsedS = metric("elapsedS"),
-            caloriesKcal = metric("caloriesKcal"),
-            strokesCount = metric("strokesCount"),
+            elapsedS = metric(event.metrics.elapsedS?.value),
+            caloriesKcal = metric(event.metrics.caloriesKcal?.value),
+            strokesCount = metric(event.metrics.strokesCount?.value),
             cadenceSpm = cadenceSpm,
-            paceSPer500M = metric("paceSPer500M"),
-            speedKmh = metric("speedKmh"),
-            heartBeatBpm = metric("heartRateBpm")?.toInt()?.takeIf { it > 0 },
+            paceSPer500M = metric(event.metrics.paceSPer500M?.value),
+            speedKmh = metric(event.metrics.speedKmh?.value),
+            heartBeatBpm = event.metrics.heartRateBpm?.value?.takeIf { it > 0 },
         )
         val segmentType = when (sampleState) {
-            SessionState.IN_PROGRESS.code -> "rowing"
-            SessionState.PAUSED.code -> "pause"
+            SessionState.IN_PROGRESS -> "rowing"
+            SessionState.PAUSED -> "pause"
             else -> currentSegment?.type
         }
         val oldSegment = currentSegment
@@ -283,7 +295,11 @@ internal class WorkoutRecorder(
         currentSegment = nextSegment
         if (nextSegment != null) segmentSequence = nextSegment.sequence
         if (finished) segmentSequence = -1
-        rowerState = if (finished) null else state ?: rowerState
+        if (finished) {
+            rowerState = null
+        } else if (state != null) {
+            rowerState = state
+        }
         lastMonotonicMs = if (finished) null else event.monotonicMs
         if (finished) {
             try {

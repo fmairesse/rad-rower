@@ -18,19 +18,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.radrower.core.bluetooth.ConnectionState
+import io.radrower.core.bluetooth.MetricReading
 import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.bluetooth.RowerReadings
 import io.radrower.ui.formatMetric
 
-private data class MetricDefinition(val key: String, val label: String, val unit: String)
+private data class MetricDefinition(
+    val key: String,
+    val label: String,
+    val unit: String,
+    val reading: (RowerReadings) -> MetricReading<Any>?,
+)
 
 private val metrics =
     listOf(
-        MetricDefinition("powerW", "Power", "W"),
-        MetricDefinition("elapsedS", "Elapsed time", ""),
-        MetricDefinition("distanceM", "Distance", "m"),
-        MetricDefinition("heartRateBpm", "Heart rate", "bpm"),
-        MetricDefinition("cadenceSpm", "Cadence", "str/min"),
-        MetricDefinition("paceSPer500M", "Pace", "/ 500 m"),
+        MetricDefinition("powerW", "Power", "W") { it.powerW },
+        MetricDefinition("elapsedS", "Elapsed time", "") { it.elapsedS },
+        MetricDefinition("distanceM", "Distance", "m") { it.distanceM },
+        MetricDefinition("heartRateBpm", "Heart rate", "bpm") { it.heartRateBpm },
+        MetricDefinition("cadenceSpm", "Cadence", "str/min") { it.cadenceSpm },
+        MetricDefinition("paceSPer500M", "Pace", "/ 500 m") { it.paceSPer500M },
     )
 
 @Composable
@@ -61,7 +68,7 @@ internal fun RowerMetrics(
                     Text("Live metrics", style = MaterialTheme.typography.titleLarge)
                 }
                 items(metrics, key = { it.key }) { definition ->
-                    val reading = state.readings[definition.key]
+                    val reading = definition.reading(state.readings)
                     val stale =
                         reading != null &&
                             (state.connection != ConnectionState.STREAMING || now - reading.receivedAt > 5_000)

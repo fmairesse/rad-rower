@@ -115,7 +115,11 @@ internal object ProFormSportRlProtocol {
                     TelemetryDetails(
                         heartRateBpm = body.u8(17),
                         averageHeartRateBpm = body.u8(18),
-                        sessionState = SessionState.fromCode(body.u8(25)),
+                        sessionState = if (body.u8(25) == 10) {
+                            SessionState.IDLE
+                        } else {
+                            SessionState.fromCode(body.u8(25))
+                        },
                         elapsedS = body.u16(21),
                         caloriesKcal = body.u32(34) / 100000.0,
                         averageWatts = body.u8(40),

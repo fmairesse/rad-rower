@@ -1,8 +1,10 @@
 package io.radrower
 
 import io.radrower.core.bluetooth.ConnectionState
-import io.radrower.core.bluetooth.Reading
+import io.radrower.core.bluetooth.MetricReading
+import io.radrower.core.bluetooth.RowerReadings
 import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.bluetooth.SessionState
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.LocalContext
@@ -43,7 +45,9 @@ class ScreenOnTest {
                 }
                 fun state(connection: ConnectionState, session: Int?) = RowerUiState(
                     connection = connection,
-                    readings = if (session == null) emptyMap() else mapOf("sessionState" to Reading(session, 0)),
+                    readings = if (session == null) RowerReadings() else RowerReadings(
+                        sessionState = MetricReading(SessionState.fromCode(session), 0),
+                    ),
                 )
                 try {
                     check(state(ConnectionState.DISCONNECTED, null), false)

@@ -160,6 +160,7 @@ class HealthConnectExportTest {
             sample(0, 0, speedKmh = 18.0),
             sample(1, 1_000, speedKmh = 21.6),
             sample(2, 2_000, speedKmh = 30.0, sessionState = SessionState.PAUSED.code),
+            sample(8, 2_500, speedKmh = 30.0, sessionState = SessionState.UNKNOWN.code),
             sample(3, -1, speedKmh = 25.2),
             sample(4, 10_001, speedKmh = 25.2),
             sample(5, 3_000, speedKmh = Double.NaN),

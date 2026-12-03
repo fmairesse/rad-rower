@@ -2,8 +2,9 @@ package io.radrower.core.bluetooth
 
 import java.util.logging.Logger
 
-/** Rower session states; code 10 and unrecognized codes are treated as idle. */
+/** The UNKNOWN code is an application sentinel, not a rower protocol value. */
 internal enum class SessionState(val code: Int) {
+    UNKNOWN(-1),
     IDLE(1),
     IN_PROGRESS(2),
     PAUSED(3),
@@ -13,13 +14,9 @@ internal enum class SessionState(val code: Int) {
         private val logger = Logger.getLogger(SessionState::class.java.name)
 
         fun fromCode(code: Int): SessionState =
-            if (code == 10) {
-                IDLE
-            } else {
-                entries.firstOrNull { it.code == code } ?: run {
-                    logger.warning("Unknown rower session state code $code; treating it as idle.")
-                    IDLE
-                }
+            entries.firstOrNull { it.code == code } ?: run {
+                logger.warning("Unknown rower session state code $code.")
+                UNKNOWN
             }
     }
 }

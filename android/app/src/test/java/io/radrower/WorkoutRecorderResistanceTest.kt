@@ -5,6 +5,9 @@ import io.radrower.core.data.Workout
 import io.radrower.core.data.WorkoutDao
 import io.radrower.core.data.WorkoutSample
 import io.radrower.core.data.WorkoutSummary
+import io.radrower.core.bluetooth.MetricUpdate
+import io.radrower.core.bluetooth.RowerMetricUpdate
+import io.radrower.core.bluetooth.SessionState
 import io.radrower.workout.WorkoutRecorder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -19,10 +22,14 @@ import org.junit.Test
 class WorkoutRecorderResistanceTest {
     private class RecordingDao : WorkoutDao() {
         val savedSamples = mutableListOf<WorkoutSample>()
+        val savedWorkouts = mutableListOf<Workout>()
+        val savedSegments = mutableListOf<Segment>()
 
         override suspend fun recoverInterrupted() = Unit
         override suspend fun save(workout: Workout, sample: WorkoutSample?, segments: List<Segment>) {
+            savedWorkouts += workout
             if (sample != null) savedSamples += sample
+            savedSegments += segments
         }
         override suspend fun upsertWorkout(workout: Workout): Unit = error("Unexpected call")
         override suspend fun insertSample(sample: WorkoutSample): Unit = error("Unexpected call")
@@ -41,15 +48,94 @@ class WorkoutRecorderResistanceTest {
         override suspend fun markInterrupted(): Unit = error("Unexpected call")
     }
 
+    private fun update(state: SessionState?, resistance: Int?) = RowerMetricUpdate(
+        sessionState = state?.let(::MetricUpdate),
+        resistanceLevel = MetricUpdate(resistance),
+    )
+
     @Test fun recordsOnlyLevelsWithinTheMaximumOfEachUpdate() = runTest {
         val dao = RecordingDao()
         val recorder = WorkoutRecorder(dao, backgroundScope, clock = { 0 }, monotonicClock = { 0 })
-        recorder.record(mapOf("sessionState" to 2, "resistanceLevel" to 32), maxResistanceLevel = 32)
-        recorder.record(mapOf("sessionState" to 2, "resistanceLevel" to 9), maxResistanceLevel = 8)
+        recorder.record(update(SessionState.IN_PROGRESS, 32), maxResistanceLevel = 32)
+        recorder.record(update(SessionState.IN_PROGRESS, 9), maxResistanceLevel = 8)
         runCurrent()
 
         assertEquals(listOf(32), dao.savedSamples.map { it.resistanceLevel })
         assertNotNull(recorder.error.value)
+    }
+
+    @Test fun unknownStateDoesNotFinishAnActiveWorkout() = runTest {
+        val dao = RecordingDao()
+        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { 0 }, monotonicClock = { 0 })
+        for (state in listOf(SessionState.IN_PROGRESS, SessionState.UNKNOWN, SessionState.IN_PROGRESS)) {
+            recorder.record(update(state, 1), maxResistanceLevel = 24)
+        }
+        runCurrent()
+
+        assertEquals(listOf(2, -1, 2), dao.savedSamples.map { it.sessionState })
+        assertEquals(1, dao.savedSamples.map { it.workoutId }.distinct().size)
+        assertNull(recorder.error.value)
+    }
+
+    @Test fun unknownStateDoesNotSplitTheActiveSegmentOrStopActiveTime() = runTest {
+        val dao = RecordingDao()
+        var now = 0L
+        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { now }, monotonicClock = { now })
+        fun send(update: RowerMetricUpdate) {
+            recorder.record(update, maxResistanceLevel = 24)
+            now += 1_000
+        }
+        fun activeState(state: SessionState, elapsed: Double, distance: Double) = RowerMetricUpdate(
+            sessionState = MetricUpdate(state),
+            resistanceLevel = MetricUpdate(1),
+            elapsedS = MetricUpdate(elapsed),
+            distanceM = MetricUpdate(distance),
+        )
+
+        send(activeState(SessionState.IN_PROGRESS, 100.0, 100.0))
+        send(activeState(SessionState.UNKNOWN, 101.0, 101.0))
+        send(activeState(SessionState.IN_PROGRESS, 102.0, 102.0))
+        send(activeState(SessionState.FINISHED, 103.0, 103.0))
+        runCurrent()
+
+        assertEquals(listOf(2, -1, 2, 4), dao.savedSamples.map { it.sessionState })
+        assertEquals(1, dao.savedSamples.map { it.workoutId }.distinct().size)
+        assertEquals(listOf("rowing"), dao.savedSegments.map { it.type }.distinct())
+        assertEquals(listOf(0), dao.savedSegments.map { it.sequence }.distinct())
+        assertEquals(3_000, dao.savedWorkouts.last().activeMs)
+        assertNull(recorder.error.value)
+    }
+
+    @Test fun unknownStateWithProgressingMetricsKeepsAWorkoutAcrossReconnect() = runTest {
+        val dao = RecordingDao()
+        var now = 0L
+        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { now }, monotonicClock = { now })
+        fun send(state: SessionState, elapsed: Double, distance: Double) {
+            recorder.record(
+                RowerMetricUpdate(
+                    sessionState = MetricUpdate(state),
+                    resistanceLevel = MetricUpdate(1),
+                    elapsedS = MetricUpdate(elapsed),
+                    distanceM = MetricUpdate(distance),
+                ),
+                maxResistanceLevel = 24,
+            )
+            now += 1_000
+        }
+
+        send(SessionState.IN_PROGRESS, 100.0, 200.0)
+        runCurrent()
+        recorder.pauseForReconnect()
+        runCurrent()
+        send(SessionState.UNKNOWN, 101.0, 201.0)
+        send(SessionState.IN_PROGRESS, 102.0, 202.0)
+        send(SessionState.FINISHED, 103.0, 203.0)
+        runCurrent()
+
+        assertEquals(listOf(2, -1, 2, 4), dao.savedSamples.map { it.sessionState })
+        assertEquals(1, dao.savedSamples.map { it.workoutId }.distinct().size)
+        assertEquals("completed", dao.savedWorkouts.last().status)
+        assertNull(recorder.error.value)
     }
 
     @Test fun validatesAgainstTheDeviceMaximum() = runTest {
@@ -64,7 +150,7 @@ class WorkoutRecorderResistanceTest {
         )) {
             val dao = RecordingDao()
             val recorder = WorkoutRecorder(dao, backgroundScope, clock = { 0 }, monotonicClock = { 0 })
-            recorder.record(mapOf("sessionState" to 2, "resistanceLevel" to level), maximum)
+            recorder.record(update(SessionState.IN_PROGRESS, level), maximum)
             runCurrent()
             assertEquals(if (valid) listOf(level) else emptyList<Int>(), dao.savedSamples.map { it.resistanceLevel })
             if (valid) assertNull(recorder.error.value) else assertNotNull(recorder.error.value)

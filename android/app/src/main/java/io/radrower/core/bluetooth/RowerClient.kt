@@ -10,22 +10,18 @@ import kotlinx.coroutines.flow.StateFlow
 
 internal enum class ConnectionState { DISCONNECTED, SCANNING, CONNECTING, INITIALIZING, STREAMING }
 
-internal data class Reading(
-    val value: Any?,
-    val receivedAt: Long,
-)
-
 internal data class RowerUiState(
     val connection: ConnectionState = ConnectionState.DISCONNECTED,
-    val readings: Map<String, Reading> = emptyMap(),
+    val readings: RowerReadings = RowerReadings(),
     val message: String? = null,
     val controlling: Boolean = false,
     val workoutActive: Boolean = false,
     val maxResistanceLevel: Int? = null,
 ) {
     fun sessionState(now: Long): SessionState? =
-        (readings["sessionState"]?.takeIf { now - it.receivedAt <= 5_000 }?.value as? Int)
-            ?.let(SessionState::fromCode)
+        readings.sessionState
+            ?.takeIf { now - it.receivedAt <= 5_000 }
+            ?.value
 }
 
 internal fun bluetoothPermissions(): Array<String> =
@@ -69,19 +65,11 @@ internal interface RowerClient {
  * A physical rower connection used by the tracking service. Unlike a [RowerClient]
  * proxy, a device exposes its resistance limit and can wait for a stop confirmation.
  *
- * Metric callbacks contain partial updates. An omitted key leaves the previous reading
- * unchanged; a key with a null value marks that reading as unavailable. Every update
- * includes a numeric `resistanceLevel` between 1 and [maxResistanceLevel]. Session state
- * values use [SessionState] codes. The remaining metric keys and units are:
- *
- * - `powerW`, `averageWatts`: watts.
- * - `distanceM`: meters.
- * - `elapsedS`, `paused`: seconds.
- * - `paceSPer500M`, `averagePace`: seconds per 500 meters.
- * - `speedKmh`: kilometers per hour.
- * - `caloriesKcal`, `caloriesPerHour`: kilocalories and kilocalories per hour.
- * - `cadenceSpm`, `strokesCount`: strokes per minute and total strokes.
- * - `heartRateBpm`, `averageHeartRateBpm`: beats per minute.
+ * Metric callbacks use [RowerMetricUpdate]. A null update field means that metric was
+ * omitted; a present [MetricUpdate] with a null value means it was explicitly unavailable.
+ * Every update includes a normalized resistance level between 1 and [maxResistanceLevel].
+ * Session state is represented by [SessionState]; other fields use their documented units
+ * in [RowerMetricUpdate].
  *
  * The disconnect callback signals the end of an active device session, including a
  * failed connection attempt after a session has been created.
@@ -97,6 +85,6 @@ internal interface RowerDevice : RowerClient {
 internal fun createRowerDevice(
     context: Context,
     scope: CoroutineScope,
-    onMetrics: (Map<String, Any?>) -> Unit,
+    onMetrics: (RowerMetricUpdate) -> Unit,
     onDisconnect: () -> Unit,
 ): RowerDevice = ProFormSportRlConnection(context, scope, onMetrics, onDisconnect)

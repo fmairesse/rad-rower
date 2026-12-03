@@ -1,6 +1,8 @@
 package io.radrower
 
 import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.bluetooth.MetricUpdate
+import io.radrower.core.bluetooth.RowerMetricUpdate
 import io.radrower.core.data.RadRowerDatabase
 import io.radrower.core.data.Segment
 import io.radrower.core.data.Workout
@@ -61,7 +63,35 @@ class WorkoutPersistenceTest {
     private fun instant(epochMillis: Long) = Instant.ofEpochMilli(epochMillis)
 
     private fun WorkoutRecorder.recordMetrics(vararg values: Pair<String, Any?>) {
-        record(mapOf(*values, "resistanceLevel" to 1), maxResistanceLevel = 24)
+        val reported = values.toMap()
+        fun metric(key: String): MetricUpdate<Double>? =
+            if (key in reported) MetricUpdate((reported[key] as? Number)?.toDouble()) else null
+        fun integer(key: String): MetricUpdate<Int>? =
+            if (key in reported) MetricUpdate((reported[key] as? Number)?.toInt()) else null
+        val sessionState =
+            if ("sessionState" in reported) {
+                MetricUpdate((reported["sessionState"] as? Number)?.toInt()?.let(SessionState::fromCode))
+            } else {
+                null
+            }
+        record(
+            RowerMetricUpdate(
+                powerW = metric("powerW"),
+                distanceM = metric("distanceM"),
+                resistanceLevel = MetricUpdate(1),
+                sessionState = sessionState,
+                elapsedS = metric("elapsedS"),
+                caloriesKcal = metric("caloriesKcal"),
+                averageWatts = metric("averageWatts"),
+                paused = metric("paused"),
+                caloriesPerHour = metric("caloriesPerHour"),
+                averageHeartRateBpm = integer("averageHeartRateBpm"),
+                strokesCount = metric("strokesCount"),
+                cadenceSpm = metric("cadenceSpm"),
+                averagePace = metric("averagePace"),
+            ),
+            maxResistanceLevel = 24,
+        )
     }
 
     @Test fun summaryIncludesOnlyCompletedWorkoutsAndClampsNegativeMeasurements() = runBlocking {

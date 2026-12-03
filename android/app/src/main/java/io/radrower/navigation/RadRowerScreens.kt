@@ -152,7 +152,7 @@ internal fun RadRowerScreens(
         bluetoothEnabled,
         state.connection,
         state.controlling,
-        state.readings["sessionState"],
+        state.readings.sessionState,
         state.workoutActive,
         state.message,
     ) {

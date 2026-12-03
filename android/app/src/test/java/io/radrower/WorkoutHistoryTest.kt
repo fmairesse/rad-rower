@@ -1,7 +1,8 @@
 package io.radrower
 
 import io.radrower.core.bluetooth.ConnectionState
-import io.radrower.core.bluetooth.Reading
+import io.radrower.core.bluetooth.MetricReading
+import io.radrower.core.bluetooth.RowerReadings
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.history.list.formatWorkoutDuration
@@ -14,6 +15,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkoutHistoryTest {
+    private fun sessionReadings(session: SessionState, receivedAt: Long) =
+        RowerReadings(sessionState = MetricReading(session, receivedAt))
+
     @Test fun formatsDurations() {
         assertEquals("—", formatWorkoutDuration(null))
         assertEquals("0:00", formatWorkoutDuration(0.0))
@@ -31,7 +35,7 @@ class WorkoutHistoryTest {
         val now = 10_000L
         val idle = RowerUiState(
             connection = ConnectionState.STREAMING,
-            readings = mapOf("sessionState" to Reading(SessionState.IDLE.code, now)),
+            readings = sessionReadings(SessionState.IDLE, now),
         )
 
         assertTrue(canAutomaticallyStartWorkout(idle, now))
@@ -39,13 +43,13 @@ class WorkoutHistoryTest {
         assertFalse(canAutomaticallyStartWorkout(idle.copy(controlling = true), now))
         assertFalse(canAutomaticallyStartWorkout(idle.copy(connection = ConnectionState.DISCONNECTED), now))
         assertFalse(canAutomaticallyStartWorkout(idle.copy(
-            readings = mapOf("sessionState" to Reading(SessionState.IN_PROGRESS.code, now)),
+            readings = sessionReadings(SessionState.IN_PROGRESS, now),
         ), now))
         assertFalse(canAutomaticallyStartWorkout(idle.copy(
-            readings = mapOf("sessionState" to Reading(SessionState.PAUSED.code, now)),
+            readings = sessionReadings(SessionState.PAUSED, now),
         ), now))
         assertFalse(canAutomaticallyStartWorkout(idle.copy(
-            readings = mapOf("sessionState" to Reading(SessionState.IDLE.code, now - 5_001)),
+            readings = sessionReadings(SessionState.IDLE, now - 5_001),
         ), now))
     }
 
@@ -53,7 +57,7 @@ class WorkoutHistoryTest {
         val now = 10_000L
         val state = RowerUiState(connection = ConnectionState.STREAMING)
         fun withSession(session: SessionState, receivedAt: Long = now) =
-            state.copy(readings = mapOf("sessionState" to Reading(session.code, receivedAt)))
+            state.copy(readings = sessionReadings(session, receivedAt))
 
         assertFalse(canOpenWorkout(state, now, starting = false))
         assertFalse(canOpenWorkout(withSession(SessionState.IDLE), now, starting = false))

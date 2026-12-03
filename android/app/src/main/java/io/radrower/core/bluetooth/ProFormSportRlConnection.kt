@@ -36,72 +36,69 @@ import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 
 internal data class NormalizedRowerMetrics(
-    val values: Map<String, Any?>,
+    val update: RowerMetricUpdate,
     val resistanceLevel: Int,
 )
 
-internal fun rowerMetricsValues(metrics: ProFormSportRlProtocol.Metrics): Map<String, Any?> =
+internal fun rowerMetricsUpdate(metrics: ProFormSportRlProtocol.Metrics): RowerMetricUpdate =
     when (metrics) {
-        is ProFormSportRlProtocol.Telemetry -> buildMap {
-            put("powerW", metrics.powerW)
-            put("distanceM", metrics.distanceM)
-            put("resistanceLevel", metrics.resistanceLevel)
-            metrics.details?.let { details ->
-                put("heartRateBpm", details.heartRateBpm)
-                put("averageHeartRateBpm", details.averageHeartRateBpm)
-                put("sessionState", details.sessionState.code)
-                put("elapsedS", details.elapsedS)
-                put("caloriesKcal", details.caloriesKcal)
-                put("averageWatts", details.averageWatts)
-                put("paused", details.paused)
-                put("caloriesPerHour", details.caloriesPerHour)
-            }
-        }
-        is ProFormSportRlProtocol.UnavailableTelemetry -> buildMap {
-            listOf(
-                "powerW", "distanceM", "resistanceLevel", "sessionState", "elapsedS",
-                "caloriesKcal", "averageWatts", "paused", "caloriesPerHour",
-            ).forEach { put(it, null) }
-            if (metrics.includesHeartRate) {
-                put("heartRateBpm", null)
-                put("averageHeartRateBpm", null)
-            }
-        }
-        is ProFormSportRlProtocol.Pace -> mapOf(
-            "paceSPer500M" to metrics.paceSPer500M,
-            "speedKmh" to metrics.speedKmh,
+        is ProFormSportRlProtocol.Telemetry -> RowerMetricUpdate(
+            powerW = MetricUpdate(metrics.powerW.toDouble()),
+            distanceM = MetricUpdate(metrics.distanceM.toDouble()),
+            resistanceLevel = MetricUpdate(metrics.resistanceLevel),
+            heartRateBpm = metrics.details?.let { MetricUpdate(it.heartRateBpm) },
+            averageHeartRateBpm = metrics.details?.let { MetricUpdate(it.averageHeartRateBpm) },
+            sessionState = metrics.details?.let { MetricUpdate(it.sessionState) },
+            elapsedS = metrics.details?.let { MetricUpdate(it.elapsedS.toDouble()) },
+            caloriesKcal = metrics.details?.let { MetricUpdate(it.caloriesKcal) },
+            averageWatts = metrics.details?.let { MetricUpdate(it.averageWatts.toDouble()) },
+            paused = metrics.details?.let { MetricUpdate(it.paused.toDouble()) },
+            caloriesPerHour = metrics.details?.let { MetricUpdate(it.caloriesPerHour?.toDouble()) },
         )
-        is ProFormSportRlProtocol.Motion -> mapOf(
-            "strokesCount" to metrics.strokesCount,
-            "cadenceSpm" to metrics.cadenceSpm,
-            "averagePace" to metrics.averagePace,
-        ) + rowerMetricsValues(metrics.pace)
+        is ProFormSportRlProtocol.UnavailableTelemetry -> RowerMetricUpdate(
+            powerW = MetricUpdate(null),
+            distanceM = MetricUpdate(null),
+            resistanceLevel = MetricUpdate(null),
+            sessionState = MetricUpdate(null),
+            elapsedS = MetricUpdate(null),
+            caloriesKcal = MetricUpdate(null),
+            averageWatts = MetricUpdate(null),
+            paused = MetricUpdate(null),
+            caloriesPerHour = MetricUpdate(null),
+            heartRateBpm = if (metrics.includesHeartRate) MetricUpdate(null) else null,
+            averageHeartRateBpm = if (metrics.includesHeartRate) MetricUpdate(null) else null,
+        )
+        is ProFormSportRlProtocol.Pace -> RowerMetricUpdate(
+            paceSPer500M = MetricUpdate(metrics.paceSPer500M?.toDouble()),
+            speedKmh = MetricUpdate(metrics.speedKmh),
+        )
+        is ProFormSportRlProtocol.Motion -> RowerMetricUpdate(
+            strokesCount = MetricUpdate(metrics.strokesCount.toDouble()),
+            cadenceSpm = MetricUpdate(metrics.cadenceSpm.toDouble()),
+            averagePace = MetricUpdate(metrics.averagePace?.toDouble()),
+            paceSPer500M = MetricUpdate(metrics.pace.paceSPer500M?.toDouble()),
+            speedKmh = MetricUpdate(metrics.pace.speedKmh),
+        )
     }
 
 internal fun normalizeRowerMetrics(
-    values: Map<String, Any?>,
+    update: RowerMetricUpdate,
     previousResistanceLevel: Int,
     maxResistanceLevel: Int,
 ): NormalizedRowerMetrics {
     require(maxResistanceLevel >= 1) { "Maximum resistance level must be positive." }
     val resistanceLevel =
-        (values["resistanceLevel"] as? Number)
-            ?.toInt()
+        update.resistanceLevel?.value
             ?.takeIf { it in 1..maxResistanceLevel }
             ?: previousResistanceLevel
-    val normalized =
-        values.toMutableMap().apply {
-            put("resistanceLevel", resistanceLevel)
-            if (this["sessionState"] == 10) put("sessionState", SessionState.IDLE.code)
-        }
-    return NormalizedRowerMetrics(normalized, resistanceLevel)
+    return NormalizedRowerMetrics(update.copy(resistanceLevel = MetricUpdate(resistanceLevel)), resistanceLevel)
 }
 
 @SuppressLint("MissingPermission")
 internal class ProFormSportRlConnection(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val onMetrics: (Map<String, Any?>) -> Unit = {},
+    private val onMetrics: (RowerMetricUpdate) -> Unit = {},
     private val onDisconnect: () -> Unit = {},
 ) : RowerDevice {
     override val maxResistanceLevel: Int = 24
@@ -366,15 +363,15 @@ internal class ProFormSportRlConnection(
         }
 
         private fun updateMetrics(metrics: ProFormSportRlProtocol.Metrics) {
-            val normalized = normalizeRowerMetrics(rowerMetricsValues(metrics), resistanceLevel, maxResistanceLevel)
+            val normalized = normalizeRowerMetrics(rowerMetricsUpdate(metrics), resistanceLevel, maxResistanceLevel)
             resistanceLevel = normalized.resistanceLevel
-            onMetrics(normalized.values)
+            onMetrics(normalized.update)
             val now = SystemClock.elapsedRealtime()
             mutableState.value =
                 mutableState.value.copy(
-                    readings = mutableState.value.readings + normalized.values.mapValues { Reading(it.value, now) },
+                    readings = mutableState.value.readings.apply(normalized.update, now),
                 )
-            if ("sessionState" in normalized.values) {
+            if (normalized.update.sessionState != null) {
                 version++
                 sessionUpdates.value = version
             }
@@ -498,7 +495,7 @@ internal class ProFormSportRlConnection(
             val confirmed =
                 withTimeoutOrNull(5_000.milliseconds) {
                     sessionUpdates.first { update ->
-                        update > before && mutableState.value.readings["sessionState"]?.value == expected.code
+                        update > before && mutableState.value.readings.sessionState?.value == expected
                     }
                 }
             if (confirmed == null && required) {

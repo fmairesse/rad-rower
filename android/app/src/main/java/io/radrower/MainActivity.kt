@@ -258,7 +258,9 @@ internal suspend fun keepScreenOnWhileActive(
     states: Flow<RowerUiState>,
 ) {
     states.collect { state ->
-        if (state.connection == ConnectionState.STREAMING && state.readings["sessionState"]?.value == 2) {
+        if (state.connection == ConnectionState.STREAMING &&
+            state.readings.sessionState?.value == io.radrower.core.bluetooth.SessionState.IN_PROGRESS
+        ) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

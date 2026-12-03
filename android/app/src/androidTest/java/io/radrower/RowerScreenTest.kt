@@ -1,8 +1,10 @@
 package io.radrower
 
 import io.radrower.core.bluetooth.ConnectionState
-import io.radrower.core.bluetooth.Reading
+import io.radrower.core.bluetooth.MetricReading
+import io.radrower.core.bluetooth.RowerReadings
 import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.bluetooth.SessionState
 import io.radrower.workout.RowerScreen
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
@@ -33,6 +35,12 @@ import org.junit.Test
 class RowerScreenTest {
     @get:Rule val compose = createComposeRule()
 
+    private fun sessionReadings(code: Int, receivedAt: Long) =
+        RowerReadings(sessionState = MetricReading(SessionState.fromCode(code), receivedAt))
+
+    private fun RowerReadings.withSession(code: Int, receivedAt: Long) =
+        copy(sessionState = MetricReading(SessionState.fromCode(code), receivedAt))
+
     @Test fun permissionIsRequestedFromScreen() {
         var requests = 0
         compose.setContent {
@@ -61,7 +69,10 @@ class RowerScreenTest {
         var state by mutableStateOf(
             RowerUiState(
                 ConnectionState.STREAMING,
-                mapOf("sessionState" to Reading(2, now), "powerW" to Reading(300, now)),
+                RowerReadings(
+                    sessionState = MetricReading(SessionState.IN_PROGRESS, now),
+                    powerW = MetricReading(300.0, now),
+                ),
                 workoutActive = true,
             ),
         )
@@ -90,7 +101,7 @@ class RowerScreenTest {
         compose.runOnIdle {
             assertEquals(1, toggles)
             state = state.copy(
-                readings = state.readings + ("sessionState" to Reading(3, SystemClock.elapsedRealtime())),
+                readings = state.readings.withSession(3, SystemClock.elapsedRealtime()),
                 controlling = false,
             )
         }
@@ -103,7 +114,7 @@ class RowerScreenTest {
         compose.runOnIdle {
             assertEquals(2, toggles)
             state = state.copy(
-                readings = state.readings + ("sessionState" to Reading(2, SystemClock.elapsedRealtime())),
+                readings = state.readings.withSession(2, SystemClock.elapsedRealtime()),
                 controlling = false,
             )
         }
@@ -111,7 +122,7 @@ class RowerScreenTest {
         compose.onNodeWithTag("dashboardGrid").performTouchInput { click(center) }
         compose.runOnIdle {
             state = state.copy(
-                readings = state.readings + ("sessionState" to Reading(3, SystemClock.elapsedRealtime())),
+                readings = state.readings.withSession(3, SystemClock.elapsedRealtime()),
                 controlling = false,
             )
         }
@@ -128,7 +139,7 @@ class RowerScreenTest {
         var state by mutableStateOf(
             RowerUiState(
                 connection = ConnectionState.STREAMING,
-                readings = mapOf("sessionState" to Reading(3, SystemClock.elapsedRealtime())),
+                readings = sessionReadings(3, SystemClock.elapsedRealtime()),
                 workoutActive = true,
             ),
         )
@@ -157,6 +168,29 @@ class RowerScreenTest {
         compose.runOnIdle { assertEquals(1, stops) }
     }
 
+    @Test fun unknownStateKeepsStopAvailableWithoutEnablingRestart() {
+        val now = SystemClock.elapsedRealtime()
+        compose.setContent {
+            RowerScreen(
+                RowerUiState(
+                    connection = ConnectionState.STREAMING,
+                    readings = RowerReadings(sessionState = MetricReading(SessionState.UNKNOWN, now)),
+                    workoutActive = true,
+                ),
+                permissionGranted = true,
+                bluetoothEnabled = true,
+                bluetoothAvailable = true,
+                onPermission = {},
+                onEnableBluetooth = {},
+                onRetry = {},
+                onToggle = {},
+                onStop = {},
+            )
+        }
+        compose.onNodeWithText("Restart").assertIsNotEnabled()
+        compose.onNodeWithText("Stop").assertIsEnabled()
+    }
+
     @Test fun ignoredPauseRequestShowsErrorAndAllowsRetry() {
         var requests = 0
         val now = SystemClock.elapsedRealtime()
@@ -164,7 +198,7 @@ class RowerScreenTest {
             RowerScreen(
                 RowerUiState(
                     connection = ConnectionState.STREAMING,
-                    readings = mapOf("sessionState" to Reading(2, now)),
+                    readings = sessionReadings(2, now),
                     workoutActive = true,
                 ),
                 permissionGranted = true,
@@ -194,7 +228,7 @@ class RowerScreenTest {
                 RowerScreen(
                     RowerUiState(
                         ConnectionState.STREAMING,
-                        mapOf("sessionState" to Reading(2, now)),
+                        sessionReadings(2, now),
                     ),
                     permissionGranted = true,
                     bluetoothEnabled = true,
@@ -237,14 +271,14 @@ class RowerScreenTest {
         var state by mutableStateOf(
             RowerUiState(
                 connection = ConnectionState.STREAMING,
-                readings = mapOf(
-                    "sessionState" to Reading(2, now),
-                    "powerW" to Reading(300, now - 6_000),
-                    "elapsedS" to Reading(null, now),
-                    "distanceM" to Reading(500, now),
-                    "cadenceSpm" to Reading(26, now),
-                    "paceSPer500M" to Reading(132, now),
-                    "resistanceLevel" to Reading(32, now),
+                readings = RowerReadings(
+                    sessionState = MetricReading(SessionState.IN_PROGRESS, now),
+                    powerW = MetricReading(300.0, now - 6_000),
+                    elapsedS = MetricReading(null, now),
+                    distanceM = MetricReading(500.0, now),
+                    cadenceSpm = MetricReading(26.0, now),
+                    paceSPer500M = MetricReading(132.0, now),
+                    resistanceLevel = MetricReading(32, now),
                 ),
                 workoutActive = true,
             ),
@@ -274,7 +308,11 @@ class RowerScreenTest {
         compose.onAllNodesWithText("Resistance").assertCountEquals(0)
 
         compose.runOnIdle {
-            state = state.copy(readings = state.readings + ("paceSPer500M" to Reading(125, SystemClock.elapsedRealtime())))
+            state = state.copy(
+                readings = state.readings.copy(
+                    paceSPer500M = MetricReading(125.0, SystemClock.elapsedRealtime()),
+                ),
+            )
         }
         compose.onNodeWithText("2:05 / 500 m").assertIsDisplayed()
     }
@@ -284,7 +322,7 @@ class RowerScreenTest {
         var state by mutableStateOf(
             RowerUiState(
                 connection = ConnectionState.STREAMING,
-                readings = mapOf("sessionState" to Reading(1, now)),
+                readings = sessionReadings(1, now),
             ),
         )
         compose.setContent {
@@ -305,7 +343,7 @@ class RowerScreenTest {
         compose.onAllNodesWithText("The rower must be on and disconnected from other apps.").assertCountEquals(0)
         compose.runOnIdle {
             state = state.copy(
-                readings = mapOf("sessionState" to Reading(2, SystemClock.elapsedRealtime())),
+                readings = sessionReadings(2, SystemClock.elapsedRealtime()),
                 message = "Session command failed.",
             )
         }
@@ -313,7 +351,7 @@ class RowerScreenTest {
         compose.onNodeWithText("Session command failed.").assertIsDisplayed()
 
         compose.runOnIdle {
-            state = state.copy(readings = mapOf("sessionState" to Reading(3, SystemClock.elapsedRealtime())))
+            state = state.copy(readings = sessionReadings(3, SystemClock.elapsedRealtime()))
         }
         compose.onAllNodesWithText("Connected to I_RW").assertCountEquals(0)
         compose.onAllNodesWithText("Session command failed.").assertCountEquals(1)
@@ -321,7 +359,7 @@ class RowerScreenTest {
         compose.runOnIdle {
             state = state.copy(
                 connection = ConnectionState.DISCONNECTED,
-                readings = mapOf("sessionState" to Reading(2, SystemClock.elapsedRealtime())),
+                readings = sessionReadings(2, SystemClock.elapsedRealtime()),
             )
         }
         compose.onNodeWithText("Disconnected").assertIsDisplayed()
@@ -333,7 +371,7 @@ class RowerScreenTest {
             RowerScreen(
                 RowerUiState(
                     ConnectionState.STREAMING,
-                    mapOf("sessionState" to Reading(2, SystemClock.elapsedRealtime() - 6_000)),
+                    sessionReadings(2, SystemClock.elapsedRealtime() - 6_000),
                     workoutActive = true,
                 ),
                 permissionGranted = true,

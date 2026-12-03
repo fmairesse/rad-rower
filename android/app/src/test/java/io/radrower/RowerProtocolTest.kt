@@ -1,9 +1,11 @@
 package io.radrower
 
 import io.radrower.core.bluetooth.ProFormSportRlProtocol
+import io.radrower.core.bluetooth.MetricUpdate
+import io.radrower.core.bluetooth.RowerMetricUpdate
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.bluetooth.normalizeRowerMetrics
-import io.radrower.core.bluetooth.rowerMetricsValues
+import io.radrower.core.bluetooth.rowerMetricsUpdate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -77,36 +79,42 @@ class RowerProtocolTest {
         assertEquals(12, details.paused)
         assertEquals(1148, details.caloriesPerHour)
         assertEquals(
-            mapOf(
-                "powerW" to 300, "distanceM" to 1234, "resistanceLevel" to 24,
-                "sessionState" to 3, "heartRateBpm" to 132, "averageHeartRateBpm" to 121,
-                "elapsedS" to 300, "caloriesKcal" to 1.0, "averageWatts" to 85,
-                "paused" to 12, "caloriesPerHour" to 1148,
+            RowerMetricUpdate(
+                powerW = MetricUpdate(300.0),
+                distanceM = MetricUpdate(1234.0),
+                resistanceLevel = MetricUpdate(24),
+                sessionState = MetricUpdate(SessionState.PAUSED),
+                heartRateBpm = MetricUpdate(132),
+                averageHeartRateBpm = MetricUpdate(121),
+                elapsedS = MetricUpdate(300.0),
+                caloriesKcal = MetricUpdate(1.0),
+                averageWatts = MetricUpdate(85.0),
+                paused = MetricUpdate(12.0),
+                caloriesPerHour = MetricUpdate(1148.0),
             ),
-            rowerMetricsValues(metrics),
+            rowerMetricsUpdate(metrics),
         )
     }
 
-    @Test fun decodesSessionStatesAndDefaultsUnknownCodesToIdle() {
+    @Test fun decodesSessionStatesIncludingUnknownAndProFormIdle() {
         for ((code, expected) in listOf(
             1 to SessionState.IDLE,
             2 to SessionState.IN_PROGRESS,
             3 to SessionState.PAUSED,
             4 to SessionState.FINISHED,
             10 to SessionState.IDLE,
-            0 to SessionState.IDLE,
-            255 to SessionState.IDLE,
+            0 to SessionState.UNKNOWN,
+            255 to SessionState.UNKNOWN,
         )) {
             val body = telemetry().apply { this[25] = code.toByte() }
             val telemetry = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.Telemetry
             val details = requireNotNull(telemetry.details)
             assertEquals(expected, details.sessionState)
-            val values = rowerMetricsValues(telemetry)
-            assertEquals(expected.code, values["sessionState"])
-            assertEquals(
-                expected.code,
-                normalizeRowerMetrics(values, previousResistanceLevel = 1, maxResistanceLevel = 24).values["sessionState"],
-            )
+            val update = rowerMetricsUpdate(telemetry)
+            assertEquals(MetricUpdate(expected), update.sessionState)
+            assertEquals(expected, normalizeRowerMetrics(
+                update, previousResistanceLevel = 1, maxResistanceLevel = 24,
+            ).update.sessionState?.value)
         }
     }
 
@@ -142,9 +150,14 @@ class RowerProtocolTest {
         assertEquals(1800.0 / 275, values.pace.speedKmh, 0.0)
         assertNull(values.averagePace)
         assertEquals(
-            mapOf("strokesCount" to 293, "cadenceSpm" to 24, "averagePace" to null,
-                "paceSPer500M" to 275, "speedKmh" to 1800.0 / 275),
-            rowerMetricsValues(values),
+            RowerMetricUpdate(
+                strokesCount = MetricUpdate(293.0),
+                cadenceSpm = MetricUpdate(24.0),
+                averagePace = MetricUpdate(null),
+                paceSPer500M = MetricUpdate(275.0),
+                speedKmh = MetricUpdate(1800.0 / 275),
+            ),
+            rowerMetricsUpdate(values),
         )
         val body = telemetry()
         body[9] = 0xff.toByte()
@@ -155,12 +168,20 @@ class RowerProtocolTest {
         val unavailable = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.UnavailableTelemetry
         assertTrue(unavailable.includesHeartRate)
         assertEquals(
-            listOf(
-                "powerW", "distanceM", "resistanceLevel", "sessionState", "elapsedS",
-                "caloriesKcal", "averageWatts", "paused", "caloriesPerHour",
-                "heartRateBpm", "averageHeartRateBpm",
-            ).associateWith { null },
-            rowerMetricsValues(unavailable),
+            RowerMetricUpdate(
+                powerW = MetricUpdate(null),
+                distanceM = MetricUpdate(null),
+                resistanceLevel = MetricUpdate(null),
+                sessionState = MetricUpdate(null),
+                elapsedS = MetricUpdate(null),
+                caloriesKcal = MetricUpdate(null),
+                averageWatts = MetricUpdate(null),
+                paused = MetricUpdate(null),
+                caloriesPerHour = MetricUpdate(null),
+                heartRateBpm = MetricUpdate(null),
+                averageHeartRateBpm = MetricUpdate(null),
+            ),
+            rowerMetricsUpdate(unavailable),
         )
     }
 
@@ -171,18 +192,29 @@ class RowerProtocolTest {
             val telemetry = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.Telemetry
             assertNull(telemetry.details)
             assertEquals(
-                mapOf("powerW" to 300, "distanceM" to 1234, "resistanceLevel" to 24),
-                rowerMetricsValues(telemetry),
+                RowerMetricUpdate(
+                    powerW = MetricUpdate(300.0),
+                    distanceM = MetricUpdate(1234.0),
+                    resistanceLevel = MetricUpdate(24),
+                ),
+                rowerMetricsUpdate(telemetry),
             )
             body.fill(0xff.toByte(), 10, 18)
             val unavailable = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.UnavailableTelemetry
             assertFalse(unavailable.includesHeartRate)
             assertEquals(
-                listOf(
-                    "powerW", "distanceM", "resistanceLevel", "sessionState", "elapsedS",
-                    "caloriesKcal", "averageWatts", "paused", "caloriesPerHour",
-                ).associateWith { null },
-                rowerMetricsValues(unavailable),
+                RowerMetricUpdate(
+                    powerW = MetricUpdate(null),
+                    distanceM = MetricUpdate(null),
+                    resistanceLevel = MetricUpdate(null),
+                    sessionState = MetricUpdate(null),
+                    elapsedS = MetricUpdate(null),
+                    caloriesKcal = MetricUpdate(null),
+                    averageWatts = MetricUpdate(null),
+                    paused = MetricUpdate(null),
+                    caloriesPerHour = MetricUpdate(null),
+                ),
+                rowerMetricsUpdate(unavailable),
             )
         }
     }
@@ -193,17 +225,22 @@ class RowerProtocolTest {
             body[index] = value.toByte()
         }
         val zeroPace = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.Pace
-        assertEquals(mapOf("paceSPer500M" to null, "speedKmh" to 0.0), rowerMetricsValues(zeroPace))
+        assertEquals(
+            RowerMetricUpdate(paceSPer500M = MetricUpdate(null), speedKmh = MetricUpdate(0.0)),
+            rowerMetricsUpdate(zeroPace),
+        )
         body[27] = 0x13
         body[28] = 1
         val pace = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.Pace
-        assertEquals(mapOf("paceSPer500M" to 275, "speedKmh" to 1800.0 / 275), rowerMetricsValues(pace))
+        assertEquals(
+            RowerMetricUpdate(paceSPer500M = MetricUpdate(275.0), speedKmh = MetricUpdate(1800.0 / 275)),
+            rowerMetricsUpdate(pace),
+        )
 
         val noPower = telemetry().apply { this[10] = 0; this[11] = 0 }
         val telemetry = ProFormSportRlProtocol.decodeMessage(noPower) as ProFormSportRlProtocol.Telemetry
         assertNull(requireNotNull(telemetry.details).caloriesPerHour)
-        assertTrue("caloriesPerHour" in rowerMetricsValues(telemetry))
-        assertNull(rowerMetricsValues(telemetry)["caloriesPerHour"])
+        assertEquals(MetricUpdate(null), rowerMetricsUpdate(telemetry).caloriesPerHour)
 
         assertNull(ProFormSportRlProtocol.decodeMessage(ByteArray(50)))
         assertNull(ProFormSportRlProtocol.decodeMessage(body.copyOf(32)))
