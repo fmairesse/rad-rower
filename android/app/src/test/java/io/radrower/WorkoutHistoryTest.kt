@@ -7,6 +7,7 @@ import io.radrower.core.bluetooth.SessionState
 import io.radrower.history.list.formatWorkoutDuration
 import io.radrower.home.canAutomaticallyStartWorkout
 import io.radrower.home.formatTotalWorkoutTime
+import io.radrower.navigation.canOpenWorkout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,5 +47,21 @@ class WorkoutHistoryTest {
         assertFalse(canAutomaticallyStartWorkout(idle.copy(
             readings = mapOf("sessionState" to Reading(SessionState.IDLE.code, now - 5_001)),
         ), now))
+    }
+
+    @Test fun workoutScreenRequiresARecentConfirmedSession() {
+        val now = 10_000L
+        val state = RowerUiState(connection = ConnectionState.STREAMING)
+        fun withSession(session: SessionState, receivedAt: Long = now) =
+            state.copy(readings = mapOf("sessionState" to Reading(session.code, receivedAt)))
+
+        assertFalse(canOpenWorkout(state, now, starting = false))
+        assertFalse(canOpenWorkout(withSession(SessionState.IDLE), now, starting = false))
+        assertFalse(canOpenWorkout(withSession(SessionState.FINISHED), now, starting = false))
+        assertFalse(canOpenWorkout(withSession(SessionState.IN_PROGRESS, now - 5_001), now, starting = false))
+        assertFalse(canOpenWorkout(withSession(SessionState.IN_PROGRESS).copy(connection = ConnectionState.DISCONNECTED), now, starting = false))
+        assertTrue(canOpenWorkout(withSession(SessionState.IN_PROGRESS), now, starting = true))
+        assertTrue(canOpenWorkout(withSession(SessionState.PAUSED), now, starting = false))
+        assertFalse(canOpenWorkout(withSession(SessionState.PAUSED), now, starting = true))
     }
 }

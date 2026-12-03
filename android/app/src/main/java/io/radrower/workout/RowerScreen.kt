@@ -124,12 +124,15 @@ internal fun RowerScreen(
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text("ProForm Sport RL", style = MaterialTheme.typography.titleMedium)
                 }
-                if (state.connection != ConnectionState.STREAMING || sessionState != SessionState.IN_PROGRESS) {
+                if (state.connection != ConnectionState.STREAMING || !permissionGranted ||
+                    !bluetoothEnabled || !bluetoothAvailable || state.message != null
+                ) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (state.connection != ConnectionState.STREAMING || !permissionGranted ||
+                                !bluetoothEnabled || !bluetoothAvailable
+                            ) {
                                 Text(status, style = MaterialTheme.typography.titleMedium)
-                                Text("The rower must be on and disconnected from other apps.")
                                 if (!permissionGranted && bluetoothAvailable) {
                                     Button(onClick = onPermission) { Text("Allow Bluetooth") }
                                 } else if (!bluetoothEnabled && bluetoothAvailable) {
@@ -137,8 +140,8 @@ internal fun RowerScreen(
                                 } else if (state.connection == ConnectionState.DISCONNECTED && bluetoothAvailable) {
                                     Button(onClick = onRetry) { Text("Retry connection") }
                                 }
-                                state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                             }
+                            state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
@@ -183,9 +186,6 @@ internal fun RowerScreen(
                                     }
                                 }
                                 if (state.controlling) Text("Waiting for the rower to confirm…")
-                                if (sessionState == SessionState.IN_PROGRESS) {
-                                    state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                }
                             }
                         }
                     }
@@ -243,43 +243,20 @@ internal fun RowerScreen(
     }
 }
 
-@Preview(name = "Workout not started", showSystemUi = true)
-@Composable
-private fun RowerScreenIdlePreview() {
-    val now = SystemClock.elapsedRealtime()
-    RadRowerTheme {
-        RowerScreen(
-            state =
-                RowerUiState(
-                    connection = ConnectionState.STREAMING,
-                    readings = mapOf("sessionState" to Reading(1, now)),
-                ),
-            permissionGranted = true,
-            bluetoothEnabled = true,
-            bluetoothAvailable = true,
-            onPermission = {},
-            onEnableBluetooth = {},
-            onRetry = {},
-            onToggle = {},
-            onStop = {},
-        )
-    }
-}
-
-@Preview(uiMode = AndroidUiModes.UI_MODE_NIGHT_YES)
-@Composable
-private fun RowerScreenPreviewDark() {
-    RowerScreenPreview()
-}
+private fun previewSession(now: Long, session: SessionState): RowerUiState =
+    RowerUiState(
+        connection = ConnectionState.STREAMING,
+        readings = mapOf("sessionState" to Reading(session.code, now)),
+        workoutActive = session == SessionState.IN_PROGRESS || session == SessionState.PAUSED,
+    )
 
 @Composable
-@Preview(uiMode = AndroidUiModes.UI_MODE_NIGHT_UNDEFINED)
-private fun RowerScreenPreviewLight() {
-    RowerScreenPreview()
-}
-
-@Composable
-private fun RowerScreenPreview() {
+private fun RowerScreenPreview(
+    permissionGranted: Boolean = true,
+    bluetoothEnabled: Boolean = true,
+    bluetoothAvailable: Boolean = true,
+    state: (Long) -> RowerUiState,
+) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -289,36 +266,156 @@ private fun RowerScreenPreview() {
     }
     RadRowerTheme {
         RowerScreen(
-            state =
-                RowerUiState(
-                    connection = ConnectionState.STREAMING,
-                    readings =
-                        mapOf(
-                            "sessionState" to Reading(2, now),
-                            "powerW" to Reading(142, now),
-                            "paceSPer500M" to Reading(132, now),
-                            "averagePace" to Reading(145, now),
-                            "heartRateBpm" to Reading(128, now),
-                            "cadenceSpm" to Reading(26, now),
-                            "distanceM" to Reading(1_250, now),
-                            "strokesCount" to Reading(68, now),
-                            "speedKmh" to Reading(13.6, now),
-                            "resistanceLevel" to Reading(12, now),
-                            "elapsedS" to Reading(310, now),
-                            "caloriesKcal" to Reading(42, now),
-                            "paused" to Reading(0, now),
-                            "caloriesPerHour" to Reading(487, now),
-                            "averageWatts" to Reading(136, now),
-                        ),
-                ),
-            permissionGranted = true,
-            bluetoothEnabled = true,
-            bluetoothAvailable = true,
+            state = state(now),
+            permissionGranted = permissionGranted,
+            bluetoothEnabled = bluetoothEnabled,
+            bluetoothAvailable = bluetoothAvailable,
             onPermission = {},
             onEnableBluetooth = {},
             onRetry = {},
             onToggle = {},
             onStop = {},
+        )
+    }
+}
+
+@Preview(name = "Bluetooth unavailable", group = "Connection", showSystemUi = true)
+@Composable
+private fun RowerBluetoothUnavailablePreview() {
+    RowerScreenPreview(bluetoothAvailable = false) { RowerUiState(workoutActive = true) }
+}
+
+@Preview(name = "Bluetooth permission required", group = "Connection", showSystemUi = true)
+@Composable
+private fun RowerPermissionPreview() {
+    RowerScreenPreview(permissionGranted = false) { RowerUiState(workoutActive = true) }
+}
+
+@Preview(name = "Bluetooth off", group = "Connection", showSystemUi = true)
+@Composable
+private fun RowerBluetoothOffPreview() {
+    RowerScreenPreview(bluetoothEnabled = false) { RowerUiState(workoutActive = true) }
+}
+
+@Preview(name = "Disconnected", group = "Connection", showSystemUi = true)
+@Composable
+private fun RowerDisconnectedPreview() {
+    RowerScreenPreview { now ->
+        previewSession(now, SessionState.IN_PROGRESS).copy(
+            connection = ConnectionState.DISCONNECTED,
+            readings = mapOf(
+                "sessionState" to Reading(SessionState.IN_PROGRESS.code, now),
+                "powerW" to Reading(142, now),
+            ),
+            message = "Connection lost.",
+        )
+    }
+}
+
+@Preview(name = "Disconnected without workout", group = "Connection", showSystemUi = true)
+@Composable
+private fun RowerDisconnectedNoWorkoutPreview() {
+    RowerScreenPreview { RowerUiState() }
+}
+
+@Preview(name = "Scanning", group = "Connection", showSystemUi = true)
+@Composable
+private fun RowerScanningPreview() {
+    RowerScreenPreview { RowerUiState(connection = ConnectionState.SCANNING, workoutActive = true) }
+}
+
+@Preview(name = "Connecting", group = "Connection", showSystemUi = true)
+@Composable
+private fun RowerConnectingPreview() {
+    RowerScreenPreview { RowerUiState(connection = ConnectionState.CONNECTING, workoutActive = true) }
+}
+
+@Preview(name = "Initializing", group = "Connection", showSystemUi = true)
+@Composable
+private fun RowerInitializingPreview() {
+    RowerScreenPreview { RowerUiState(connection = ConnectionState.INITIALIZING, workoutActive = true) }
+}
+
+@Preview(name = "Idle", group = "Session", showSystemUi = true)
+@Composable
+private fun RowerIdlePreview() {
+    RowerScreenPreview { now -> previewSession(now, SessionState.IDLE) }
+}
+
+@Preview(name = "In progress - light", group = "Session", uiMode = AndroidUiModes.UI_MODE_NIGHT_UNDEFINED)
+@Preview(name = "In progress - dark", group = "Session", uiMode = AndroidUiModes.UI_MODE_NIGHT_YES)
+@Composable
+private fun RowerInProgressPreview() {
+    RowerScreenPreview { now ->
+        previewSession(now, SessionState.IN_PROGRESS).copy(
+            readings = mapOf(
+                "sessionState" to Reading(SessionState.IN_PROGRESS.code, now),
+                "powerW" to Reading(142, now),
+                "elapsedS" to Reading(310, now),
+                "distanceM" to Reading(1_250, now),
+                "paceSPer500M" to Reading(132, now),
+                "averagePace" to Reading(145, now),
+                "heartRateBpm" to Reading(128, now),
+                "cadenceSpm" to Reading(26, now),
+                "strokesCount" to Reading(68, now),
+                "speedKmh" to Reading(13.6, now),
+                "resistanceLevel" to Reading(12, now),
+                "caloriesKcal" to Reading(42, now),
+                "paused" to Reading(0, now),
+                "caloriesPerHour" to Reading(487, now),
+                "averageWatts" to Reading(136, now),
+            ),
+        )
+    }
+}
+
+@Preview(name = "Paused", group = "Session", showSystemUi = true)
+@Composable
+private fun RowerPausedPreview() {
+    RowerScreenPreview { now -> previewSession(now, SessionState.PAUSED) }
+}
+
+@Preview(name = "Finished", group = "Session", showSystemUi = true)
+@Composable
+private fun RowerFinishedPreview() {
+    RowerScreenPreview { now -> previewSession(now, SessionState.FINISHED) }
+}
+
+@Preview(name = "State unavailable", group = "Session", showSystemUi = true)
+@Composable
+private fun RowerSessionUnavailablePreview() {
+    RowerScreenPreview { now ->
+        previewSession(now - 6_000, SessionState.IN_PROGRESS)
+    }
+}
+
+@Preview(name = "Command in progress", group = "Session", showSystemUi = true)
+@Composable
+private fun RowerControllingPreview() {
+    RowerScreenPreview { now -> previewSession(now, SessionState.PAUSED).copy(controlling = true) }
+}
+
+@Preview(name = "Command error", group = "Session", showSystemUi = true)
+@Composable
+private fun RowerCommandErrorPreview() {
+    RowerScreenPreview { now ->
+        previewSession(now, SessionState.PAUSED).copy(message = "Session command failed.")
+    }
+}
+
+@Preview(name = "Metric availability", group = "Metrics", widthDp = 400, heightDp = 1600)
+@Composable
+private fun RowerMetricAvailabilityPreview() {
+    RowerScreenPreview { now ->
+        previewSession(now, SessionState.IN_PROGRESS).copy(
+            readings = mapOf(
+                "sessionState" to Reading(SessionState.IN_PROGRESS.code, now),
+                "powerW" to Reading(142, now - 6_000),
+                "elapsedS" to Reading(null, now),
+                "cadenceSpm" to Reading(26, now),
+                "speedKmh" to Reading(13.6, now),
+                "resistanceLevel" to Reading(null, now),
+            ),
         )
     }
 }

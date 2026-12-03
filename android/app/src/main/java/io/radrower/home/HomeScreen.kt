@@ -76,6 +76,8 @@ internal fun HomeScreen(
     storageError: String?,
     onStartWorkout: () -> Unit,
     onHistory: () -> Unit,
+    startInProgress: Boolean = false,
+    startError: String? = null,
 ) {
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -173,7 +175,7 @@ internal fun HomeScreen(
             }
             Button(
                 onClick = onStartWorkout,
-                enabled = bluetoothAvailable && !connectionInProgress,
+                enabled = bluetoothAvailable && !connectionInProgress && !startInProgress,
                 shape = MaterialTheme.shapes.medium,
                 modifier =
                     Modifier
@@ -189,7 +191,7 @@ internal fun HomeScreen(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
-                    if (connectionInProgress) {
+                    if (connectionInProgress || startInProgress) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -198,7 +200,7 @@ internal fun HomeScreen(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
                             )
-                            Text("Connecting…")
+                            Text(if (connectionInProgress) "Connecting…" else "Starting workout…")
                         }
                     } else {
                         Text(bluetoothStatus, style = MaterialTheme.typography.labelSmall)
@@ -206,6 +208,7 @@ internal fun HomeScreen(
                 }
             }
             storageError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            startError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (!connectionInProgress) {
                 state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }

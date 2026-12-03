@@ -14,16 +14,27 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.data.WorkoutSummary
 import io.radrower.history.list.HistoryReadState
 import io.radrower.history.list.HistoryListScreen
 import io.radrower.home.HomeScreen
 import io.radrower.workout.RowerScreen
 import io.radrower.home.canAutomaticallyStartWorkout
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
 private enum class RadRowerScreen { HOME, WORKOUT, HISTORY }
-private enum class StartRequestStage { NONE, PERMISSION, BLUETOOTH, CONNECTING, WAITING_FOR_STATE }
+private enum class StartRequestStage { NONE, PERMISSION, BLUETOOTH, CONNECTING, WAITING_FOR_STATE, STARTING }
+
+internal fun canOpenWorkout(state: RowerUiState, now: Long, starting: Boolean): Boolean {
+    if (state.connection != ConnectionState.STREAMING) return false
+    return when (state.sessionState(now)) {
+        SessionState.IN_PROGRESS -> true
+        SessionState.PAUSED -> !starting
+        else -> false
+    }
+}
 
 @Composable
 internal fun RadRowerScreens(
@@ -51,9 +62,13 @@ internal fun RadRowerScreens(
     var showStopConfirmation by rememberSaveable { mutableStateOf(false) }
     var stoppingForHome by rememberSaveable { mutableStateOf(false) }
     var showControlInProgress by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = screen != RadRowerScreen.HOME) {
+    var startError by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler(enabled = screen != RadRowerScreen.HOME ||
+        startRequestStage == StartRequestStage.WAITING_FOR_STATE || startRequestStage == StartRequestStage.STARTING) {
         when {
             stoppingForHome -> Unit
+            startRequestStage == StartRequestStage.STARTING -> showControlInProgress = true
+            screen == RadRowerScreen.HOME -> startRequestStage = StartRequestStage.NONE
             state.workoutActive -> showStopConfirmation = true
             state.controlling -> showControlInProgress = true
             else -> {
@@ -120,14 +135,13 @@ internal fun RadRowerScreens(
         )
     }
 
-    fun openWorkoutAndStartWhenSafe() {
-        screen = RadRowerScreen.WORKOUT
-        val now = SystemClock.elapsedRealtime()
-        if (state.sessionState(now) == null && !state.controlling && !state.workoutActive) {
-            startRequestStage = StartRequestStage.WAITING_FOR_STATE
-        } else {
+    LaunchedEffect(startRequestStage) {
+        if (startRequestStage == StartRequestStage.WAITING_FOR_STATE ||
+            startRequestStage == StartRequestStage.STARTING
+        ) {
+            delay(15_000)
             startRequestStage = StartRequestStage.NONE
-            if (canAutomaticallyStartWorkout(state, now)) onToggle()
+            startError = "The rower did not confirm the workout state. Check its console before trying again."
         }
     }
 
@@ -157,20 +171,36 @@ internal fun RadRowerScreens(
                 onRetry()
             }
             StartRequestStage.CONNECTING -> when (state.connection) {
-                ConnectionState.STREAMING -> openWorkoutAndStartWhenSafe()
+                ConnectionState.STREAMING -> startRequestStage = StartRequestStage.WAITING_FOR_STATE
                 ConnectionState.DISCONNECTED -> startRequestStage = StartRequestStage.NONE
                 else -> Unit
             }
             StartRequestStage.WAITING_FOR_STATE -> {
                 if (state.connection == ConnectionState.DISCONNECTED) {
                     startRequestStage = StartRequestStage.NONE
-                } else if (state.connection == ConnectionState.STREAMING &&
-                    (state.controlling || state.workoutActive ||
-                        state.sessionState(SystemClock.elapsedRealtime()) != null)
-                ) {
-                    val shouldStart = canAutomaticallyStartWorkout(state, SystemClock.elapsedRealtime())
+                } else if (state.connection == ConnectionState.STREAMING && !state.controlling) {
+                    val now = SystemClock.elapsedRealtime()
+                    when {
+                        canOpenWorkout(state, now, starting = false) -> {
+                            startRequestStage = StartRequestStage.NONE
+                            screen = RadRowerScreen.WORKOUT
+                        }
+                        canAutomaticallyStartWorkout(state, now) -> {
+                            startRequestStage = StartRequestStage.STARTING
+                            onToggle()
+                        }
+                        state.sessionState(now) == SessionState.FINISHED -> {
+                            startRequestStage = StartRequestStage.NONE
+                            startError = "The rower session is finished. Check its console before trying again."
+                        }
+                    }
+                }
+            }
+            StartRequestStage.STARTING -> when {
+                state.connection == ConnectionState.DISCONNECTED -> startRequestStage = StartRequestStage.NONE
+                canOpenWorkout(state, SystemClock.elapsedRealtime(), starting = true) -> {
                     startRequestStage = StartRequestStage.NONE
-                    if (shouldStart) onToggle()
+                    screen = RadRowerScreen.WORKOUT
                 }
             }
             StartRequestStage.NONE -> Unit
@@ -196,7 +226,11 @@ internal fun RadRowerScreens(
             bluetoothAvailable = bluetoothAvailable,
             summary = summary,
             storageError = storageError ?: summaryError,
+            startInProgress = state.controlling || startRequestStage == StartRequestStage.WAITING_FOR_STATE ||
+                startRequestStage == StartRequestStage.STARTING,
+            startError = startError,
             onStartWorkout = {
+                startError = null
                 when {
                     !bluetoothAvailable -> Unit
                     !permissionGranted -> {
@@ -212,12 +246,17 @@ internal fun RadRowerScreens(
                         onRetry()
                     }
                     state.connection == ConnectionState.STREAMING -> {
-                        openWorkoutAndStartWhenSafe()
+                        startRequestStage = StartRequestStage.WAITING_FOR_STATE
                     }
                 }
             },
             onHistory = {
-                screen = RadRowerScreen.HISTORY
+                if (startRequestStage == StartRequestStage.STARTING) {
+                    showControlInProgress = true
+                } else {
+                    startRequestStage = StartRequestStage.NONE
+                    screen = RadRowerScreen.HISTORY
+                }
             },
         )
     }

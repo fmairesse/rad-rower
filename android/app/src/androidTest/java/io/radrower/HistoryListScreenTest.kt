@@ -180,10 +180,13 @@ class HistoryListScreenTest {
             )
         }
 
-        compose.onNodeWithText("3 km").assertIsDisplayed()
-        compose.onNodeWithText("1 h 04 min").assertIsDisplayed()
-        compose.onNodeWithText("Workout history (2 completed)").assertIsDisplayed()
-        compose.onNodeWithText("Bluetooth connected").assertIsDisplayed()
+        compose.onNodeWithText("3", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("km", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("1 h 04 min", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("2", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("workouts", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("History", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Bluetooth connected").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun homeDistinguishesLoadingEmptyAndSummaryErrors() {
@@ -209,9 +212,11 @@ class HistoryListScreenTest {
             error = null
             summary = WorkoutSummary(0, 0.0, 0.0, null)
         }
-        compose.onNodeWithText("No completed workouts yet").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("0 km").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Workout history (0 completed)").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("No completed workouts yet").assertIsDisplayed()
+        compose.onAllNodesWithText("0", useUnmergedTree = true).assertCountEquals(2)
+        compose.onNodeWithText("km", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("workouts", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("History", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun navigationAndSystemBackReturnToHome() {
@@ -377,7 +382,12 @@ class HistoryListScreenTest {
     }
 
     @Test fun systemBackDuringStartCommandDoesNotLeaveWorkout() {
-        var state by mutableStateOf(RowerUiState(connection = ConnectionState.STREAMING))
+        var state by mutableStateOf(
+            RowerUiState(
+                connection = ConnectionState.STREAMING,
+                readings = mapOf("sessionState" to Reading(1, SystemClock.elapsedRealtime())),
+            ),
+        )
         compose.setContent {
             RadRowerScreens(
                 state = state,
@@ -387,7 +397,7 @@ class HistoryListScreenTest {
                 onPermission = {},
                 onEnableBluetooth = {},
                 onRetry = {},
-                onToggle = {},
+                onToggle = { state = state.copy(controlling = true) },
                 onStop = {},
                 summary = WorkoutSummary(0, 0.0, 0.0, null),
                 history = MutableStateFlow(HistoryReadState(workouts = emptyList())),
@@ -396,14 +406,15 @@ class HistoryListScreenTest {
             )
         }
         compose.onNodeWithTag("startWorkoutButton").performClick()
-        compose.runOnIdle { state = state.copy(controlling = true) }
+        compose.onNodeWithText("Starting workout…").assertIsDisplayed()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
                 android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK,
             )
         }
         compose.onNodeWithText("Command in progress").assertIsDisplayed()
-        compose.onNodeWithTag("startWorkoutButton").assertDoesNotExist()
+        compose.onNodeWithTag("startWorkoutButton").assertIsNotEnabled()
+        compose.onNodeWithText("Session").assertDoesNotExist()
     }
 
     @Test fun systemBackCancelsPendingAutomaticStart() {
@@ -427,14 +438,15 @@ class HistoryListScreenTest {
             )
         }
         compose.onNodeWithTag("startWorkoutButton").performClick()
-        compose.onNodeWithText("Session").assertIsDisplayed()
+        compose.onNodeWithText("Starting workout…").assertIsDisplayed()
+        compose.onNodeWithText("Session").assertDoesNotExist()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
                 android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK,
             )
         }
         compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithTag("startWorkoutButton").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Starting workout…").fetchSemanticsNodes().isEmpty()
         }
         compose.runOnIdle {
             state = state.copy(readings = mapOf("sessionState" to Reading(1, SystemClock.elapsedRealtime())))
@@ -478,9 +490,8 @@ class HistoryListScreenTest {
                 connection = ConnectionState.STREAMING,
             )
         }
-        compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithText("Session").fetchSemanticsNodes().isNotEmpty()
-        }
+        compose.onNodeWithText("Starting workout…").assertIsDisplayed()
+        compose.onNodeWithText("Session").assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, starts.get()) }
         compose.runOnIdle {
             state = state.copy(
@@ -490,7 +501,50 @@ class HistoryListScreenTest {
         compose.waitUntil(timeoutMillis = 5_000) {
             starts.get() == 1
         }
+        compose.onNodeWithText("Session").assertDoesNotExist()
+        compose.runOnIdle {
+            state = state.copy(
+                readings = mapOf("sessionState" to Reading(2, SystemClock.elapsedRealtime())),
+                workoutActive = true,
+            )
+        }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Session").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.runOnIdle { assertEquals(1, starts.get()) }
+    }
+
+    @Test fun failedStartStaysOnHomeAndShowsError() {
+        var state by mutableStateOf(
+            RowerUiState(
+                connection = ConnectionState.STREAMING,
+                readings = mapOf("sessionState" to Reading(1, SystemClock.elapsedRealtime())),
+            ),
+        )
+        val starts = AtomicInteger()
+        compose.setContent {
+            RadRowerScreens(
+                state = state,
+                permissionGranted = true,
+                bluetoothEnabled = true,
+                bluetoothAvailable = true,
+                onPermission = {},
+                onEnableBluetooth = {},
+                onRetry = {},
+                onToggle = { starts.incrementAndGet() },
+                onStop = {},
+                summary = WorkoutSummary(0, 0.0, 0.0, null),
+                history = MutableStateFlow(HistoryReadState(workouts = emptyList())),
+                storageError = null,
+                onDeleteWorkout = {},
+            )
+        }
+        compose.onNodeWithTag("startWorkoutButton").performClick()
+        compose.waitUntil(timeoutMillis = 5_000) { starts.get() == 1 }
+        compose.runOnIdle { state = RowerUiState(message = "Session command failed.") }
+        compose.onNodeWithText("Session").assertDoesNotExist()
+        compose.onNodeWithText("Session command failed.").assertIsDisplayed()
+        compose.onNodeWithTag("startWorkoutButton").assertIsEnabled()
     }
 
     @Test fun startActionEnablesBluetoothAndDoesNotToggleAnActiveWorkout() {

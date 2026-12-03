@@ -147,7 +147,7 @@ class RowerScreenTest {
         assertTrue(wideCadence.top > widePace.top)
     }
 
-    @Test fun connectionCardTracksSessionAndConnectionState() {
+    @Test fun errorsAndConnectionRecoveryRemainVisibleWithoutConnectionCard() {
         val now = SystemClock.elapsedRealtime()
         var state by mutableStateOf(
             RowerUiState(
@@ -169,7 +169,8 @@ class RowerScreenTest {
             )
         }
 
-        compose.onNodeWithText("Connected to I_RW").assertIsDisplayed()
+        compose.onAllNodesWithText("Connected to I_RW").assertCountEquals(0)
+        compose.onAllNodesWithText("The rower must be on and disconnected from other apps.").assertCountEquals(0)
         compose.runOnIdle {
             state = state.copy(
                 readings = mapOf("sessionState" to Reading(2, SystemClock.elapsedRealtime())),
@@ -182,7 +183,7 @@ class RowerScreenTest {
         compose.runOnIdle {
             state = state.copy(readings = mapOf("sessionState" to Reading(3, SystemClock.elapsedRealtime())))
         }
-        compose.onNodeWithText("Connected to I_RW").assertIsDisplayed()
+        compose.onAllNodesWithText("Connected to I_RW").assertCountEquals(0)
         compose.onAllNodesWithText("Session command failed.").assertCountEquals(1)
 
         compose.runOnIdle {
@@ -212,7 +213,7 @@ class RowerScreenTest {
                 onStop = {},
             )
         }
-        compose.onNodeWithText("Connected to I_RW").assertIsDisplayed()
+        compose.onAllNodesWithText("Connected to I_RW").assertCountEquals(0)
         compose.onNodeWithText("State unavailable").assertIsDisplayed()
         compose.onNodeWithText("Start").assertIsNotEnabled()
         compose.onNodeWithText("Stop").assertIsNotEnabled()
