@@ -62,7 +62,7 @@ private val metrics =
         MetricDefinition("cadenceSpm", "Cadence", "str/min"),
         MetricDefinition("strokesCount", "Stroke count", "strokes"),
         MetricDefinition("speedKmh", "Speed", "km/h", "Calculated from pace"),
-        MetricDefinition("resistanceLevel", "Resistance", "/ 24"),
+        MetricDefinition("resistanceLevel", "Resistance", ""),
         MetricDefinition("caloriesKcal", "Calories", "kcal"),
         MetricDefinition("paused", "Paused time", "", "Unvalidated metric"),
         MetricDefinition("caloriesPerHour", "Estimated burn", "kcal/h", "Unvalidated metric"),
@@ -232,6 +232,11 @@ internal fun RowerScreen(
                     }
                     items(metrics, key = { it.key }) { definition ->
                         val reading = state.readings[definition.key]
+                        val unit = if (definition.key == "resistanceLevel") {
+                            state.maxResistanceLevel?.let { "/ $it" } ?: ""
+                        } else {
+                            definition.unit
+                        }
                         val stale =
                             reading != null &&
                                 (state.connection != ConnectionState.STREAMING || now - reading.receivedAt > 5_000)
@@ -239,7 +244,7 @@ internal fun RowerScreen(
                             Column(Modifier.padding(16.dp)) {
                                 Text(definition.label, style = MaterialTheme.typography.labelLarge)
                                 Text(
-                                    "${formatMetric(definition.key, reading?.value)} ${definition.unit}",
+                                    "${formatMetric(definition.key, reading?.value)} $unit",
                                     style = MaterialTheme.typography.headlineSmall,
                                 )
                                 Text(

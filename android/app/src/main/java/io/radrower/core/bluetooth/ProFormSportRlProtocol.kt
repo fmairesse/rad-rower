@@ -3,7 +3,7 @@ package io.radrower.core.bluetooth
 import java.util.UUID
 import kotlin.math.roundToInt
 
-internal object RowerProtocol {
+internal object ProFormSportRlProtocol {
     val service: UUID = UUID.fromString("00001533-1412-efde-1523-785feabcd123")
     val write: UUID = UUID.fromString("00001534-1412-efde-1523-785feabcd123")
     val notify: UUID = UUID.fromString("00001535-1412-efde-1523-785feabcd123")

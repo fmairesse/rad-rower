@@ -2,7 +2,7 @@ package io.radrower
 
 import io.radrower.core.bluetooth.CommandStep
 import io.radrower.core.bluetooth.Reading
-import io.radrower.core.bluetooth.RowerProtocol
+import io.radrower.core.bluetooth.ProFormSportRlProtocol
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.bluetooth.commandSteps
@@ -29,13 +29,25 @@ class SessionControlTest {
         val normalized = normalizeRowerMetrics(
             values = mapOf("sessionState" to 10, "resistanceLevel" to null),
             previousResistanceLevel = 12,
+            maxResistanceLevel = 24,
         )
         assertEquals(12, normalized.resistanceLevel)
         assertEquals(12, normalized.values["resistanceLevel"])
         assertEquals(SessionState.IDLE.code, normalized.values["sessionState"])
 
-        val initial = normalizeRowerMetrics(emptyMap(), previousResistanceLevel = 1)
+        val initial = normalizeRowerMetrics(emptyMap(), previousResistanceLevel = 1, maxResistanceLevel = 24)
         assertEquals(1, initial.values["resistanceLevel"])
+    }
+
+    @Test fun bluetoothNormalizationUsesTheDeviceMaximum() {
+        val valid = normalizeRowerMetrics(
+            mapOf("resistanceLevel" to 32), previousResistanceLevel = 1, maxResistanceLevel = 32,
+        )
+        assertEquals(32, valid.resistanceLevel)
+        val invalid = normalizeRowerMetrics(
+            mapOf("resistanceLevel" to 9), previousResistanceLevel = 5, maxResistanceLevel = 8,
+        )
+        assertEquals(5, invalid.resistanceLevel)
     }
 
     @Test fun commandsOnlyExistForValidStates() {
@@ -44,9 +56,9 @@ class SessionControlTest {
             assertNull(commandSteps(state, stop = true))
         }
         assertNull(commandSteps(SessionState.IDLE, stop = true))
-        assertEquals(RowerProtocol.start, requireNotNull(commandSteps(SessionState.IDLE, false)).single().messages)
-        assertEquals(RowerProtocol.start, requireNotNull(commandSteps(SessionState.PAUSED, false)).single().messages)
-        assertEquals(RowerProtocol.pause, requireNotNull(commandSteps(SessionState.IN_PROGRESS, false)).single().messages)
+        assertEquals(ProFormSportRlProtocol.start, requireNotNull(commandSteps(SessionState.IDLE, false)).single().messages)
+        assertEquals(ProFormSportRlProtocol.start, requireNotNull(commandSteps(SessionState.PAUSED, false)).single().messages)
+        assertEquals(ProFormSportRlProtocol.pause, requireNotNull(commandSteps(SessionState.IN_PROGRESS, false)).single().messages)
     }
 
     @Test fun stopSequencesPauseEndAndIdle() =
@@ -59,7 +71,7 @@ class SessionControlTest {
                 runCommandSteps(requireNotNull(commandSteps(state, true))) { sent += it }
                 assertEquals(expected, sent.map { it.expectedState })
                 assertEquals(false, sent.first { it.expectedState == SessionState.FINISHED }.required)
-                assertEquals(RowerProtocol.idle, sent.last().messages)
+                assertEquals(ProFormSportRlProtocol.idle, sent.last().messages)
             }
         }
 

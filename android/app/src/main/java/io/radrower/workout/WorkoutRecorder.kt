@@ -29,6 +29,7 @@ internal class WorkoutRecorder(
     private sealed interface Event {
         data class Metrics(
             val values: Map<String, Any?>,
+            val maxResistanceLevel: Int,
             val timestamp: Instant,
             val monotonicMs: Long,
         ) : Event
@@ -93,9 +94,9 @@ internal class WorkoutRecorder(
         }
     }
 
-    fun record(values: Map<String, Any?>) {
+    fun record(values: Map<String, Any?>, maxResistanceLevel: Int) {
         val now = Instant.ofEpochMilli(clock())
-        events.trySend(Event.Metrics(values.toMap(), now, monotonicClock()))
+        events.trySend(Event.Metrics(values.toMap(), maxResistanceLevel, now, monotonicClock()))
     }
 
     fun disconnect() {
@@ -199,9 +200,10 @@ internal class WorkoutRecorder(
                 distanceM != null && distanceM > 0 &&
                 elapsedS != null && elapsedS > 0
         val finished = state in listOf(1, 4)
+        require(event.maxResistanceLevel >= 1) { "Maximum resistance level must be positive." }
         val resistanceLevel = (event.values["resistanceLevel"] as? Number)?.toInt()
-        require(resistanceLevel != null && resistanceLevel in 1..24) {
-            "Bluetooth telemetry must provide a numeric resistance level."
+        require(resistanceLevel != null && resistanceLevel in 1..event.maxResistanceLevel) {
+            "Bluetooth telemetry must provide a numeric resistance level within the device range."
         }
         if (finished && elapsedS != null && elapsedS < 60) {
             check(dao.deleteWorkout(workout.id) == 1) { "Short workout could not be deleted." }

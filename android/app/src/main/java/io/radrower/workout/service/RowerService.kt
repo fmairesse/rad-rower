@@ -18,8 +18,9 @@ import io.radrower.MainActivity
 import io.radrower.RadRowerApplication
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.RowerClient
-import io.radrower.core.bluetooth.RowerConnection
+import io.radrower.core.bluetooth.RowerDevice
 import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.bluetooth.createRowerDevice
 import io.radrower.workout.TrackingEnd
 import io.radrower.workout.WorkoutRecorder
 import io.radrower.workout.runRowerTracking
@@ -89,7 +90,7 @@ internal class RowerService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var client: RowerServiceClient
     private lateinit var recorder: WorkoutRecorder
-    private lateinit var rower: RowerConnection
+    private lateinit var rower: RowerDevice
     private var connectionLoop: Job? = null
     private var stopping = false
     private var connectedOnce = false
@@ -105,13 +106,13 @@ internal class RowerService : Service() {
         client = app.rowerService
         client.service = this
         recorder = app.recorder
-        rower = RowerConnection(this, scope, onMetrics = { metrics ->
+        rower = createRowerDevice(this, scope, onMetrics = { metrics ->
             if (acceptingMetrics) {
                 when (metrics["sessionState"]) {
                     2, 3 -> workoutActive = true
                     1, 4 -> workoutActive = false
                 }
-                recorder.record(metrics)
+                recorder.record(metrics, rower.maxResistanceLevel)
                 updateNotification()
             }
         }, onDisconnect = {
@@ -131,7 +132,7 @@ internal class RowerService : Service() {
         scope.launch {
             rower.state.collect {
                 if (!stopping) {
-                    client.publish(it.copy(workoutActive = workoutActive))
+                    client.publish(it.copy(workoutActive = workoutActive, maxResistanceLevel = rower.maxResistanceLevel))
                     updateNotification()
                 }
             }

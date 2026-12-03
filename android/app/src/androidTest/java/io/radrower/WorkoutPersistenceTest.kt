@@ -61,7 +61,7 @@ class WorkoutPersistenceTest {
     private fun instant(epochMillis: Long) = Instant.ofEpochMilli(epochMillis)
 
     private fun WorkoutRecorder.recordMetrics(vararg values: Pair<String, Any?>) {
-        record(mapOf(*values, "resistanceLevel" to 1))
+        record(mapOf(*values, "resistanceLevel" to 1), maxResistanceLevel = 24)
     }
 
     @Test fun summaryIncludesOnlyCompletedWorkoutsAndClampsNegativeMeasurements() = runBlocking {

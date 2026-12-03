@@ -1,6 +1,6 @@
 package io.radrower
 
-import io.radrower.core.bluetooth.RowerProtocol
+import io.radrower.core.bluetooth.ProFormSportRlProtocol
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.bluetooth.normalizeRowerMetrics
 import io.radrower.core.bluetooth.rowerMetricsValues
@@ -58,12 +58,12 @@ class RowerProtocolTest {
     }
 
     @Test fun assemblesAndDecodesTelemetry() {
-        val assembler = RowerProtocol.MessageAssembler()
+        val assembler = ProFormSportRlProtocol.MessageAssembler()
         val frames = frames(telemetry())
         frames.dropLast(1).forEach { assertNull(assembler.feed(it)) }
         val result = requireNotNull(assembler.feed(frames.last()))
         assertTrue(result.checksumOk)
-        val metrics = RowerProtocol.decodeMessage(result.body) as RowerProtocol.Telemetry
+        val metrics = ProFormSportRlProtocol.decodeMessage(result.body) as ProFormSportRlProtocol.Telemetry
         assertEquals(300, metrics.powerW)
         assertEquals(1234, metrics.distanceM)
         assertEquals(24, metrics.resistanceLevel)
@@ -98,21 +98,21 @@ class RowerProtocolTest {
             255 to SessionState.IDLE,
         )) {
             val body = telemetry().apply { this[25] = code.toByte() }
-            val telemetry = RowerProtocol.decodeMessage(body) as RowerProtocol.Telemetry
+            val telemetry = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.Telemetry
             val details = requireNotNull(telemetry.details)
             assertEquals(expected, details.sessionState)
             val values = rowerMetricsValues(telemetry)
             assertEquals(expected.code, values["sessionState"])
             assertEquals(
                 expected.code,
-                normalizeRowerMetrics(values, previousResistanceLevel = 1).values["sessionState"],
+                normalizeRowerMetrics(values, previousResistanceLevel = 1, maxResistanceLevel = 24).values["sessionState"],
             )
         }
     }
 
     @Test fun rejectsCorruptAndOutOfOrderFramesAndRecovers() {
         val frames = frames(telemetry())
-        val assembler = RowerProtocol.MessageAssembler()
+        val assembler = ProFormSportRlProtocol.MessageAssembler()
         assertNull(assembler.feed(frames[0]))
         assertNull(assembler.feed(frames[2]))
         assertNull(assembler.feed(frames[3]))
@@ -135,7 +135,7 @@ class RowerProtocolTest {
                 this[13] = 0x13
                 this[14] = 1
             }
-        val values = requireNotNull(RowerProtocol.decodeMotionFrame(motion))
+        val values = requireNotNull(ProFormSportRlProtocol.decodeMotionFrame(motion))
         assertEquals(293, values.strokesCount)
         assertEquals(24, values.cadenceSpm)
         assertEquals(275, values.pace.paceSPer500M)
@@ -148,11 +148,11 @@ class RowerProtocolTest {
         )
         val body = telemetry()
         body[9] = 0xff.toByte()
-        assertNull((RowerProtocol.decodeMessage(body) as RowerProtocol.Telemetry).resistanceLevel)
+        assertNull((ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.Telemetry).resistanceLevel)
         body[9] = 0
-        assertEquals(1, (RowerProtocol.decodeMessage(body) as RowerProtocol.Telemetry).resistanceLevel)
+        assertEquals(1, (ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.Telemetry).resistanceLevel)
         body.fill(0xff.toByte(), 10, 18)
-        val unavailable = RowerProtocol.decodeMessage(body) as RowerProtocol.UnavailableTelemetry
+        val unavailable = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.UnavailableTelemetry
         assertTrue(unavailable.includesHeartRate)
         assertEquals(
             listOf(
@@ -168,14 +168,14 @@ class RowerProtocolTest {
         for (length in listOf(0x30, 0x31)) {
             val body = telemetry().copyOf(length + 4)
             body[3] = length.toByte()
-            val telemetry = RowerProtocol.decodeMessage(body) as RowerProtocol.Telemetry
+            val telemetry = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.Telemetry
             assertNull(telemetry.details)
             assertEquals(
                 mapOf("powerW" to 300, "distanceM" to 1234, "resistanceLevel" to 24),
                 rowerMetricsValues(telemetry),
             )
             body.fill(0xff.toByte(), 10, 18)
-            val unavailable = RowerProtocol.decodeMessage(body) as RowerProtocol.UnavailableTelemetry
+            val unavailable = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.UnavailableTelemetry
             assertFalse(unavailable.includesHeartRate)
             assertEquals(
                 listOf(
@@ -192,42 +192,42 @@ class RowerProtocolTest {
         intArrayOf(1, 4, 2, 0x1d, 0x14, 0x1d, 2, 2).forEachIndexed { index, value ->
             body[index] = value.toByte()
         }
-        val zeroPace = RowerProtocol.decodeMessage(body) as RowerProtocol.Pace
+        val zeroPace = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.Pace
         assertEquals(mapOf("paceSPer500M" to null, "speedKmh" to 0.0), rowerMetricsValues(zeroPace))
         body[27] = 0x13
         body[28] = 1
-        val pace = RowerProtocol.decodeMessage(body) as RowerProtocol.Pace
+        val pace = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.Pace
         assertEquals(mapOf("paceSPer500M" to 275, "speedKmh" to 1800.0 / 275), rowerMetricsValues(pace))
 
         val noPower = telemetry().apply { this[10] = 0; this[11] = 0 }
-        val telemetry = RowerProtocol.decodeMessage(noPower) as RowerProtocol.Telemetry
+        val telemetry = ProFormSportRlProtocol.decodeMessage(noPower) as ProFormSportRlProtocol.Telemetry
         assertNull(requireNotNull(telemetry.details).caloriesPerHour)
         assertTrue("caloriesPerHour" in rowerMetricsValues(telemetry))
         assertNull(rowerMetricsValues(telemetry)["caloriesPerHour"])
 
-        assertNull(RowerProtocol.decodeMessage(ByteArray(50)))
-        assertNull(RowerProtocol.decodeMessage(body.copyOf(32)))
-        assertNull(RowerProtocol.decodeMotionFrame(ByteArray(20)))
+        assertNull(ProFormSportRlProtocol.decodeMessage(ByteArray(50)))
+        assertNull(ProFormSportRlProtocol.decodeMessage(body.copyOf(32)))
+        assertNull(ProFormSportRlProtocol.decodeMotionFrame(ByteArray(20)))
     }
 
     @Test fun commandsHaveExpectedFrameCounts() {
-        assertEquals(25, RowerProtocol.setup.sumOf { it.size })
-        assertEquals(listOf(3, 3), RowerProtocol.poll.map { it.size })
-        assertEquals(listOf(3, 2), RowerProtocol.start.map { it.size })
-        assertEquals(listOf(2), RowerProtocol.pause.map { it.size })
-        assertEquals(listOf(2), RowerProtocol.end.map { it.size })
-        assertEquals(listOf(3, 2), RowerProtocol.idle.map { it.size })
+        assertEquals(25, ProFormSportRlProtocol.setup.sumOf { it.size })
+        assertEquals(listOf(3, 3), ProFormSportRlProtocol.poll.map { it.size })
+        assertEquals(listOf(3, 2), ProFormSportRlProtocol.start.map { it.size })
+        assertEquals(listOf(2), ProFormSportRlProtocol.pause.map { it.size })
+        assertEquals(listOf(2), ProFormSportRlProtocol.end.map { it.size })
+        assertEquals(listOf(3, 2), ProFormSportRlProtocol.idle.map { it.size })
     }
 
     @Test fun commandBytesMatchWebReference() {
         val references =
             listOf(
-                RowerProtocol.setup to "260ed343d5734b3a019cd6005aed3cd9aab1f1638afc3fbf95efc471c6ff8fe2",
-                RowerProtocol.poll to "16a42cbc2d25a265bb245606e19246c9812595d859499858be75aeb78b0030fe",
-                RowerProtocol.start to "1b12a355af174e1d779be4f0a24cb2fb4f32fb93d7ba1bdfdc360efb311aeddd",
-                RowerProtocol.pause to "76ba32784c5f20c5438a5efbc988126a3039742034d38a5eca6d4d7871c509b2",
-                RowerProtocol.end to "03beafd1041c57d81b546b323d7e9aad167da12e4c0f3a02f8e79f2c60183751",
-                RowerProtocol.idle to "37b5387b490dea9f142112d8f20d015e9a597178f30cb35e11d0fe1600a59902",
+                ProFormSportRlProtocol.setup to "260ed343d5734b3a019cd6005aed3cd9aab1f1638afc3fbf95efc471c6ff8fe2",
+                ProFormSportRlProtocol.poll to "16a42cbc2d25a265bb245606e19246c9812595d859499858be75aeb78b0030fe",
+                ProFormSportRlProtocol.start to "1b12a355af174e1d779be4f0a24cb2fb4f32fb93d7ba1bdfdc360efb311aeddd",
+                ProFormSportRlProtocol.pause to "76ba32784c5f20c5438a5efbc988126a3039742034d38a5eca6d4d7871c509b2",
+                ProFormSportRlProtocol.end to "03beafd1041c57d81b546b323d7e9aad167da12e4c0f3a02f8e79f2c60183751",
+                ProFormSportRlProtocol.idle to "37b5387b490dea9f142112d8f20d015e9a597178f30cb35e11d0fe1600a59902",
             )
         references.forEach { (messages, expected) ->
             val digest = MessageDigest.getInstance("SHA-256")

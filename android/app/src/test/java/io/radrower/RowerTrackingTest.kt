@@ -1,7 +1,7 @@
 package io.radrower
 
 import io.radrower.core.bluetooth.ConnectionState
-import io.radrower.core.bluetooth.RowerClient
+import io.radrower.core.bluetooth.RowerDevice
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.workout.TrackingEnd
 import io.radrower.workout.runRowerTracking
@@ -17,7 +17,8 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RowerTrackingTest {
-    private class FakeRower : RowerClient {
+    private class FakeRower : RowerDevice {
+        override val maxResistanceLevel = 32
         override val state = MutableStateFlow(RowerUiState())
         var attempts = 0
         var initialFailure = false
@@ -31,6 +32,7 @@ class RowerTrackingTest {
         override fun bluetoothEnabled() = true
         override fun disconnect() = Unit
         override fun control(stop: Boolean) = Unit
+        override suspend fun stopAndConfirm() = true
     }
 
     @Test fun initialFailureDoesNotRetry() = runTest {

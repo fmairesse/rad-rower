@@ -1,6 +1,5 @@
 package io.radrower.core.bluetooth
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -16,12 +15,10 @@ import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -38,21 +35,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 
-internal enum class ConnectionState { DISCONNECTED, SCANNING, CONNECTING, INITIALIZING, STREAMING }
-
-internal data class Reading(
-    val value: Any?,
-    val receivedAt: Long,
-)
-
 internal data class NormalizedRowerMetrics(
     val values: Map<String, Any?>,
     val resistanceLevel: Int,
 )
 
-internal fun rowerMetricsValues(metrics: RowerProtocol.Metrics): Map<String, Any?> =
+internal fun rowerMetricsValues(metrics: ProFormSportRlProtocol.Metrics): Map<String, Any?> =
     when (metrics) {
-        is RowerProtocol.Telemetry -> buildMap {
+        is ProFormSportRlProtocol.Telemetry -> buildMap {
             put("powerW", metrics.powerW)
             put("distanceM", metrics.distanceM)
             put("resistanceLevel", metrics.resistanceLevel)
@@ -67,7 +57,7 @@ internal fun rowerMetricsValues(metrics: RowerProtocol.Metrics): Map<String, Any
                 put("caloriesPerHour", details.caloriesPerHour)
             }
         }
-        is RowerProtocol.UnavailableTelemetry -> buildMap {
+        is ProFormSportRlProtocol.UnavailableTelemetry -> buildMap {
             listOf(
                 "powerW", "distanceM", "resistanceLevel", "sessionState", "elapsedS",
                 "caloriesKcal", "averageWatts", "paused", "caloriesPerHour",
@@ -77,11 +67,11 @@ internal fun rowerMetricsValues(metrics: RowerProtocol.Metrics): Map<String, Any
                 put("averageHeartRateBpm", null)
             }
         }
-        is RowerProtocol.Pace -> mapOf(
+        is ProFormSportRlProtocol.Pace -> mapOf(
             "paceSPer500M" to metrics.paceSPer500M,
             "speedKmh" to metrics.speedKmh,
         )
-        is RowerProtocol.Motion -> mapOf(
+        is ProFormSportRlProtocol.Motion -> mapOf(
             "strokesCount" to metrics.strokesCount,
             "cadenceSpm" to metrics.cadenceSpm,
             "averagePace" to metrics.averagePace,
@@ -91,11 +81,13 @@ internal fun rowerMetricsValues(metrics: RowerProtocol.Metrics): Map<String, Any
 internal fun normalizeRowerMetrics(
     values: Map<String, Any?>,
     previousResistanceLevel: Int,
+    maxResistanceLevel: Int,
 ): NormalizedRowerMetrics {
+    require(maxResistanceLevel >= 1) { "Maximum resistance level must be positive." }
     val resistanceLevel =
         (values["resistanceLevel"] as? Number)
             ?.toInt()
-            ?.takeIf { it in 1..24 }
+            ?.takeIf { it in 1..maxResistanceLevel }
             ?: previousResistanceLevel
     val normalized =
         values.toMutableMap().apply {
@@ -105,51 +97,15 @@ internal fun normalizeRowerMetrics(
     return NormalizedRowerMetrics(normalized, resistanceLevel)
 }
 
-internal data class RowerUiState(
-    val connection: ConnectionState = ConnectionState.DISCONNECTED,
-    val readings: Map<String, Reading> = emptyMap(),
-    val message: String? = null,
-    val controlling: Boolean = false,
-    val workoutActive: Boolean = false,
-) {
-    fun sessionState(now: Long): SessionState? =
-        (readings["sessionState"]?.takeIf { now - it.receivedAt <= 5_000 }?.value as? Int)
-            ?.let(SessionState::fromCode)
-}
-
-internal fun bluetoothPermissions(): Array<String> =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-    } else {
-        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-    }
-
-internal fun hasBluetoothPermissions(context: Context): Boolean =
-    bluetoothPermissions().all {
-        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-    }
-
-internal interface RowerClient {
-    val state: StateFlow<RowerUiState>
-
-    fun bluetoothEnabled(): Boolean
-
-    fun bluetoothAvailable(): Boolean
-
-    fun connect()
-
-    fun disconnect()
-
-    fun control(stop: Boolean)
-}
-
 @SuppressLint("MissingPermission")
-internal class RowerConnection(
+internal class ProFormSportRlConnection(
     private val context: Context,
     private val scope: CoroutineScope,
     private val onMetrics: (Map<String, Any?>) -> Unit = {},
     private val onDisconnect: () -> Unit = {},
-) : RowerClient {
+) : RowerDevice {
+    override val maxResistanceLevel: Int = 24
+
     private val adapter: BluetoothAdapter? =
         context.getSystemService(BluetoothManager::class.java)?.adapter
     private val main = Handler(Looper.getMainLooper())
@@ -261,7 +217,7 @@ internal class RowerConnection(
             }
     }
 
-    suspend fun stopAndConfirm(): Boolean {
+    override suspend fun stopAndConfirm(): Boolean {
         val active = session ?: return false
         val snapshot = mutableState.value
         val steps = commandSteps(snapshot.sessionState(SystemClock.elapsedRealtime()), true) ?: return false
@@ -308,7 +264,7 @@ internal class RowerConnection(
         }
 
     private inner class GattSession {
-        private val assembler = RowerProtocol.MessageAssembler()
+        private val assembler = ProFormSportRlProtocol.MessageAssembler()
         private val writes = Mutex()
         private val connected = CompletableDeferred<Unit>()
         private val disconnected = CompletableDeferred<String>()
@@ -399,18 +355,18 @@ internal class RowerConnection(
                     mutableState.value = mutableState.value.copy(message = "Ignored an invalid Bluetooth notification.")
                     return@post
                 }
-                RowerProtocol.decodeMotionFrame(frame)?.let(::updateMetrics)
+                ProFormSportRlProtocol.decodeMotionFrame(frame)?.let(::updateMetrics)
                 val result = assembler.feed(frame) ?: return@post
                 if (!result.checksumOk) {
                     mutableState.value = mutableState.value.copy(message = "Ignored a message with an invalid checksum.")
                     return@post
                 }
-                RowerProtocol.decodeMessage(result.body)?.let(::updateMetrics)
+                ProFormSportRlProtocol.decodeMessage(result.body)?.let(::updateMetrics)
             }
         }
 
-        private fun updateMetrics(metrics: RowerProtocol.Metrics) {
-            val normalized = normalizeRowerMetrics(rowerMetricsValues(metrics), resistanceLevel)
+        private fun updateMetrics(metrics: ProFormSportRlProtocol.Metrics) {
+            val normalized = normalizeRowerMetrics(rowerMetricsValues(metrics), resistanceLevel, maxResistanceLevel)
             resistanceLevel = normalized.resistanceLevel
             onMetrics(normalized.values)
             val now = SystemClock.elapsedRealtime()
@@ -437,12 +393,12 @@ internal class RowerConnection(
             val connection = requireNotNull(gatt)
             operation("services") { connection.discoverServices() }
             val service =
-                connection.getService(RowerProtocol.service)
+                connection.getService(ProFormSportRlProtocol.service)
                     ?: error("Rower service not found.")
-            writer = service.getCharacteristic(RowerProtocol.write)
+            writer = service.getCharacteristic(ProFormSportRlProtocol.write)
                 ?: error("Rower write characteristic not found.")
             val notify =
-                service.getCharacteristic(RowerProtocol.notify)
+                service.getCharacteristic(ProFormSportRlProtocol.notify)
                     ?: error("Rower notification characteristic not found.")
             if (!connection.setCharacteristicNotification(notify, true)) {
                 error("Could not enable rower notifications.")
@@ -511,7 +467,7 @@ internal class RowerConnection(
             }
 
         suspend fun initialize() {
-            for (frames in RowerProtocol.setup) {
+            for (frames in ProFormSportRlProtocol.setup) {
                 send(frames)
                 val deadline = SystemClock.elapsedRealtime() + 1_500
                 delay(150.milliseconds)
@@ -527,7 +483,7 @@ internal class RowerConnection(
             var index = 0
             while (scope.isActive) {
                 if (disconnected.isCompleted) error(disconnected.await())
-                send(RowerProtocol.poll[index++ % RowerProtocol.poll.size])
+                send(ProFormSportRlProtocol.poll[index++ % ProFormSportRlProtocol.poll.size])
                 delay(600.milliseconds)
             }
         }

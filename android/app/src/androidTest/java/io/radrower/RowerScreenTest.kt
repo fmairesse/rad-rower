@@ -208,6 +208,32 @@ class RowerScreenTest {
             }
         }
 
+        @Test fun resistanceDisplaysTheDeviceMaximum() {
+            val now = SystemClock.elapsedRealtime()
+            compose.setContent {
+                RowerScreen(
+                    RowerUiState(
+                        connection = ConnectionState.STREAMING,
+                        readings = mapOf(
+                            "sessionState" to Reading(2, now),
+                            "resistanceLevel" to Reading(32, now),
+                        ),
+                        maxResistanceLevel = 32,
+                    ),
+                    permissionGranted = true,
+                    bluetoothEnabled = true,
+                    bluetoothAvailable = true,
+                    onPermission = {},
+                    onEnableBluetooth = {},
+                    onRetry = {},
+                    onToggle = {},
+                    onStop = {},
+                )
+            }
+            compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("Resistance"))
+            compose.onNodeWithText("32 / 32").assertIsDisplayed()
+        }
+
         fun bounds(label: String) = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot
 
         compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("Pace"))
