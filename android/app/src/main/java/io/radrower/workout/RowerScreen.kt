@@ -4,15 +4,12 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.AndroidUiModes
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.MetricReading
 import io.radrower.core.bluetooth.RowerReadings
@@ -149,20 +145,22 @@ internal fun RowerScreen(
                 }
             }
         }
-    Scaffold { padding ->
+    val errorMessage =
+        listOfNotNull(state.message, controlError)
+            .joinToString("\n")
+            .takeIf { it.isNotEmpty() }
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(errorMessage, showOverlay) {
+        if (!showOverlay) {
+            errorMessage?.let { snackbarHostState.showSnackbar(it) }
+        }
+    }
+    Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             val dashboardInteraction = remember { MutableInteractionSource() }
             RowerMetrics(
                 state = state,
                 now = now,
-                showMetrics =
-                    sessionState == SessionState.IN_PROGRESS || sessionState == SessionState.PAUSED ||
-                        (state.workoutActive && !state.readings.isEmpty),
-                showHeader =
-                    !showOverlay && (
-                        state.connection != ConnectionState.STREAMING || !permissionGranted ||
-                            !bluetoothEnabled || !bluetoothAvailable || state.message != null || controlError != null
-                    ),
                 modifier =
                     Modifier.fillMaxSize().testTag("dashboardGrid").clickable(
                         interactionSource = dashboardInteraction,
@@ -170,24 +168,7 @@ internal fun RowerScreen(
                         enabled = canPause,
                         onClick = { requestToggle(PendingControl.PAUSE) },
                     ),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (state.connection != ConnectionState.STREAMING || !permissionGranted ||
-                        !bluetoothEnabled || !bluetoothAvailable
-                    ) {
-                        Text(status, style = MaterialTheme.typography.titleMedium)
-                        if (!permissionGranted && bluetoothAvailable) {
-                            Button(onClick = onPermission) { Text("Allow Bluetooth") }
-                        } else if (!bluetoothEnabled && bluetoothAvailable) {
-                            Button(onClick = onEnableBluetooth) { Text("Turn on Bluetooth") }
-                        } else if (state.connection == ConnectionState.DISCONNECTED && bluetoothAvailable) {
-                            Button(onClick = onRetry) { Text("Retry connection") }
-                        }
-                    }
-                    state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    controlError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            }
+            )
             if (showOverlay) {
                 PauseOverlay(
                     state = state,
