@@ -7,7 +7,9 @@ plugins {
 android {
     namespace = "io.radrower"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 1
+        }
     }
 
     defaultConfig {
@@ -35,7 +37,10 @@ android {
     buildFeatures {
         compose = true
     }
-    sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
+    sourceSets
+        .getByName("androidTest")
+        .assets.directories
+        .add("$projectDir/schemas")
 }
 
 ksp {
@@ -49,6 +54,7 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.foundation.layout)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
