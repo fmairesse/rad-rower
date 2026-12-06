@@ -55,31 +55,58 @@ class DerivedRowerMetricsTest {
         assertEquals(1.0, poll17(1_200, 70, 1, state = SessionState.PAUSED).strokesCount!!.value!!, 0.0)
     }
 
-    @Test fun motionFrameRecalibratesStrokeCount() {
+    @Test fun motionFrameCanOnlyRaiseTheStrokeCountAndDropsItsCadence() {
         poll17(0, 100, 0)
         poll17(300, 120, 1)
-        val motion = Motion(10, 20, null, Pace(null, 0.0))
-        derived.complete(motion, rowerMetricsUpdate(motion), 400)
+        val behind = Motion(0, 20, null, Pace(145, 12.4))
+        val stale = derived.complete(behind, rowerMetricsUpdate(behind), 400)
+        assertEquals(1.0, stale.strokesCount!!.value!!, 0.0)
+        assertNull(stale.cadenceSpm)
+        assertEquals(12.4, stale.speedKmh!!.value!!, 0.0)
+        val ahead = Motion(10, 20, null, Pace(145, 12.4))
+        assertEquals(10.0, derived.complete(ahead, rowerMetricsUpdate(ahead), 500).strokesCount!!.value!!, 0.0)
         assertEquals(11.0, poll17(600, 130, 2).strokesCount!!.value!!, 0.0)
     }
 
-    @Test fun computesInstantSpeedOverTwoSecondsAndAveragePace() {
-        poll17(0, 100, 0, elapsedS = 10)
-        poll17(1_000, 100, 4, elapsedS = 10)
-        val update = poll17(2_000, 100, 8, elapsedS = 10)
-        assertEquals(14.4, update.speedKmh!!.value!!, 0.01)
-        assertEquals(125.0, update.paceSPer500M!!.value!!, 0.01)
-        poll17(3_000, 100, 10, elapsedS = 10)
-        // The window keeps the latest point at least two seconds old (1 s here).
-        assertEquals(12.0, poll17(3_100, 100, 11, elapsedS = 10).speedKmh!!.value!!, 0.01)
-        val average = poll17(4_000, 100, 200, elapsedS = 100)
-        assertEquals(250.0, average.averagePace!!.value!!, 0.01)
+    private fun poll19(
+        nowMs: Long,
+        strokes: Int,
+    ): RowerMetricUpdate {
+        val motion = Motion(strokes, 20, null, Pace(145, 12.4))
+        return derived.complete(motion, rowerMetricsUpdate(motion), nowMs)
     }
 
-    @Test fun reportsNoPaceWhenNotMoving() {
-        poll17(0, 0, 5)
-        val update = poll17(1_000, 0, 5)
-        assertEquals(0.0, update.speedKmh!!.value!!, 0.0)
-        assertNull(update.paceSPer500M!!.value)
+    @Test fun motionAheadOfPowerChangeIsNotCountedTwice() {
+        poll17(0, 100, 0)
+        poll17(1_000, 110, 4)
+        poll19(1_500, 1)
+        assertEquals(2.0, poll19(3_000, 2).strokesCount!!.value!!, 0.0)
+        val update = poll17(3_300, 120, 10)
+        assertEquals(2.0, update.strokesCount!!.value!!, 0.0)
+        assertEquals(30.0, update.cadenceSpm!!.value!!, 0.0)
+    }
+
+    @Test fun strokeRecoveredByMotionFeedsTheCadence() {
+        poll17(0, 100, 0)
+        poll17(1_000, 110, 4)
+        poll19(1_500, 1)
+        poll19(3_500, 2)
+        val update = poll17(6_000, 120, 12)
+        assertEquals(3.0, update.strokesCount!!.value!!, 0.0)
+        assertEquals(24.0, update.cadenceSpm!!.value!!, 0.0)
+    }
+
+    @Test fun firstMotionFrameOnlySyncsTheCount() {
+        poll17(0, 100, 0)
+        poll17(1_000, 110, 4)
+        assertEquals(50.0, poll19(1_200, 50).strokesCount!!.value!!, 0.0)
+        assertEquals(0.0, poll17(1_500, 110, 5).cadenceSpm!!.value!!, 0.0)
+    }
+
+    @Test fun doesNotDeriveSpeedOrPace() {
+        val update = poll17(0, 100, 10)
+        assertNull(update.speedKmh)
+        assertNull(update.paceSPer500M)
+        assertNull(update.averagePace)
     }
 }

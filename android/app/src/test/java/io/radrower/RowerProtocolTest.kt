@@ -22,7 +22,7 @@ import java.security.MessageDigest
 
 class RowerProtocolTest {
     @OptIn(ExperimentalCoroutinesApi::class)
-    @Test fun pollingSendsOneMotionPollPerTenAndContinuesImmediatelyAfterEachCompletedWrite() = runTest {
+    @Test fun pollingSendsOneMotionPollPerThreeAndContinuesImmediatelyAfterEachCompletedWrite() = runTest {
         val starts = mutableListOf<Pair<Long, List<ByteArray>>>()
         val job = backgroundScope.launch {
             pollRower(nowMs = { testScheduler.currentTime }) { frames ->
@@ -31,19 +31,19 @@ class RowerProtocolTest {
             }
         }
         runCurrent()
-        advanceTimeBy(5_000)
+        advanceTimeBy(1_500)
         runCurrent()
-        assertEquals((0L..5_000L step 250L).toList(), starts.map { it.first })
+        assertEquals((0L..1_500L step 250L).toList(), starts.map { it.first })
         assertEquals(
-            List(21) { index ->
-                if (index % 10 == 9) ProFormSportRlProtocol.poll[1] else ProFormSportRlProtocol.poll[0]
+            List(7) { index ->
+                if (index % 3 == 2) ProFormSportRlProtocol.poll[1] else ProFormSportRlProtocol.poll[0]
             },
             starts.map { it.second },
         )
         job.cancel()
         advanceTimeBy(500)
         runCurrent()
-        assertEquals(21, starts.size)
+        assertEquals(7, starts.size)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

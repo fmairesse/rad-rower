@@ -135,18 +135,22 @@ polls. Its actual cadence depends on BLE write duration and browser scheduling;
 this setting still needs validation with the rower and Web Bluetooth.
 Android sends the next poll as soon as the previous message has been written,
 without an additional delay, but never starts more than 4 polls per second
-(250 ms between starts) to save the phone's battery. Nine polls out of ten are `17`; the tenth is `19`.
-Linux telemetry timestamps suggest that `17` is followed by power and `19` by
-stroke data, but the exact response mapping has not been established. The
-rower reports one power value per stroke, so Android counts a stroke when the
-power of a `17` response changes to a non-zero value while the session is in
-progress, and derives the cadence from the last three stroke intervals (0 after
-5 s without a stroke). The `19` stroke counter recalibrates this count. Every
-`17` sample also gets an instantaneous speed and pace (distance over a sliding
-window of about 2 s) and an average pace (rower distance over rower elapsed
-time); `19` samples stay partial. Stroke detection is an estimate: one counter
-increment in a 60 s capture had no power change. The actual rate, response mix
-and stability still need validation on an Android device with the rower.
+(250 ms between starts) to save the phone's battery. The cycle is `17`, `17`, `19`. Linux telemetry timestamps suggest that `17` is
+followed by power and `19` by stroke data, but the exact response mapping has not
+been established. The rower reports one power value per stroke, so Android counts
+a stroke when the power of a `17` response changes to a non-zero value while the
+session is in progress, and derives the cadence from the last three stroke
+intervals (0 after 5 s without a stroke), rounded to whole strokes per minute.
+The `19` stroke counter can only raise this count; each increment, whatever its
+source, records a stroke time for the cadence. A stroke seen first in a `19` is
+credited for 1 s so that the following power change is not counted again. The
+`19` cadence is not stored, so the cadence series comes from a single source. Speed and pace are not
+computed: they come from `19` only, because the rower updates them about once per
+stroke and a value derived from `17` distances did not match the console. `17`
+samples therefore have no speed or pace and `19` samples have no power. Stroke
+detection is an estimate: one counter increment in a 60 s capture had no power
+change. The actual rate, response mix and stability still need validation on an
+Android device with the rower.
 
 To capture samples using the Android polling cycle, run `cd bleak && poetry run
 python 10-samples-csv.py 60 > ~/samples.csv` (duration in seconds). The CSV is

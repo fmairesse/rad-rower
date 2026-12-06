@@ -2,24 +2,29 @@ package io.radrower.core.bluetooth
 
 import kotlin.math.roundToInt
 
-private const val SPEED_WINDOW_MS = 2_000L
 private const val CADENCE_INTERVALS = 3
 private const val STROKE_TIMEOUT_MS = 5_000L
+private const val CREDIT_MS = 1_000L
+private const val MAX_RECOVERED_STROKES = 3
 
 /**
  * Completes `17` telemetry updates with values the rower does not report in that message.
  *
- * The rower reports one power value per stroke, so a power change is counted as a stroke.
- * A `19` motion frame carries the rower's own stroke counter and recalibrates the count.
+ * The rower reports one power value per stroke, so a power change in a `17` response increments
+ * the stroke count. A `19` motion frame carries the rower's own counter and may raise the count.
+ * The cadence follows the count: every increment records a stroke time, whatever its source.
+ * The rower's own cadence is dropped so that the cadence series comes from a single source.
  */
 internal class DerivedRowerMetrics {
-    private class DistancePoint(val atMs: Long, val distanceM: Double)
-
-    private val window = ArrayDeque<DistancePoint>()
     private val strokeTimes = ArrayDeque<Long>()
     private var strokes = 0
     private var lastPowerW: Int? = null
     private var state: SessionState? = null
+    private var motionSynced = false
+
+    // Strokes already counted from a `19` whose power change has not been seen yet.
+    private var credit = 0
+    private var creditAtMs = 0L
 
     fun complete(
         metrics: ProFormSportRlProtocol.Metrics,
@@ -28,10 +33,7 @@ internal class DerivedRowerMetrics {
     ): RowerMetricUpdate =
         when (metrics) {
             is ProFormSportRlProtocol.Telemetry -> telemetry(metrics, update, nowMs)
-            is ProFormSportRlProtocol.Motion -> {
-                strokes = metrics.strokesCount
-                update
-            }
+            is ProFormSportRlProtocol.Motion -> motion(metrics, update, nowMs)
             else -> update
         }
 
@@ -41,48 +43,56 @@ internal class DerivedRowerMetrics {
         nowMs: Long,
     ): RowerMetricUpdate {
         telemetry.details?.let { state = it.sessionState }
-        val rowing = state == SessionState.IN_PROGRESS
-        if (!rowing) {
-            window.clear()
+        if (state != SessionState.IN_PROGRESS) {
             strokeTimes.clear()
             lastPowerW = null
+            credit = 0
         } else {
             if (lastPowerW != null && telemetry.powerW != lastPowerW && telemetry.powerW > 0) {
-                strokes++
-                strokeTimes.addLast(nowMs)
-                while (strokeTimes.size > CADENCE_INTERVALS + 1) strokeTimes.removeFirst()
+                if (credit > 0 && nowMs - creditAtMs <= CREDIT_MS) {
+                    credit--
+                } else {
+                    credit = 0
+                    addStrokes(1, nowMs)
+                }
             }
             lastPowerW = telemetry.powerW
         }
-        val instant = if (rowing) instantSpeedKmh(telemetry.distanceM.toDouble(), nowMs) else 0.0
-        val elapsedS = telemetry.details?.elapsedS ?: update.elapsedS?.value?.toInt()
-        val average = averageSpeedKmh(telemetry.distanceM, elapsedS)
         return update.copy(
             strokesCount = MetricUpdate(strokes.toDouble()),
             cadenceSpm = MetricUpdate(cadenceSpm(nowMs)),
-            speedKmh = MetricUpdate(instant),
-            paceSPer500M = MetricUpdate(paceSPer500M(instant)),
-            averagePace = MetricUpdate(paceSPer500M(average)),
         )
     }
 
-    private fun instantSpeedKmh(
-        distanceM: Double,
+    private fun motion(
+        motion: ProFormSportRlProtocol.Motion,
+        update: RowerMetricUpdate,
         nowMs: Long,
-    ): Double {
-        window.addLast(DistancePoint(nowMs, distanceM))
-        while (window.size > 2 && window[1].atMs <= nowMs - SPEED_WINDOW_MS) window.removeFirst()
-        val oldest = window.first()
-        val seconds = (nowMs - oldest.atMs) / 1_000.0
-        return if (seconds > 0) maxOf(0.0, distanceM - oldest.distanceM) / seconds * 3.6 else 0.0
+    ): RowerMetricUpdate {
+        val missing = motion.strokesCount - strokes
+        val rowing = state == SessionState.IN_PROGRESS
+        when {
+            !motionSynced -> strokes = maxOf(strokes, motion.strokesCount)
+            missing in 1..MAX_RECOVERED_STROKES && rowing -> {
+                credit += missing
+                creditAtMs = nowMs
+                addStrokes(missing, nowMs)
+            }
+            missing > 0 || (missing < 0 && !rowing) -> strokes = motion.strokesCount
+        }
+        motionSynced = true
+        return update.copy(strokesCount = MetricUpdate(strokes.toDouble()), cadenceSpm = null)
     }
 
-    private fun averageSpeedKmh(
-        distanceM: Int,
-        elapsedS: Int?,
-    ): Double = if (elapsedS != null && elapsedS > 0) distanceM.toDouble() / elapsedS * 3.6 else 0.0
-
-    private fun paceSPer500M(speedKmh: Double): Double? = if (speedKmh > 0) 1_800.0 / speedKmh else null
+    private fun addStrokes(
+        count: Int,
+        nowMs: Long,
+    ) {
+        val previous = strokeTimes.lastOrNull() ?: nowMs
+        for (index in 1..count) strokeTimes.addLast(previous + (nowMs - previous) * index / count)
+        strokes += count
+        while (strokeTimes.size > CADENCE_INTERVALS + 1) strokeTimes.removeFirst()
+    }
 
     private fun cadenceSpm(nowMs: Long): Double {
         val last = strokeTimes.lastOrNull() ?: return 0.0

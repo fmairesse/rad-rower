@@ -90,10 +90,10 @@ class PollTests(unittest.IsolatedAsyncioTestCase):
                 self.now += 0.25
 
         rower = FakeRower()
-        await samples_csv.poll(rower, 2.75, asyncio.Event(), lambda: rower.now)
+        await samples_csv.poll(rower, 1.75, asyncio.Event(), lambda: rower.now)
         self.assertEqual(rower.labels, [
-            (index * 0.25, "poll 19" if index == 9 else "poll 17", False)
-            for index in range(11)
+            (index * 0.25, "poll 19" if index % 3 == 2 else "poll 17", False)
+            for index in range(7)
         ])
 
     async def test_disconnect_is_an_error(self):

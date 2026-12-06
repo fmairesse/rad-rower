@@ -95,9 +95,6 @@ internal fun normalizeRowerMetrics(
     return NormalizedRowerMetrics(update.copy(resistanceLevel = MetricUpdate(resistanceLevel)), resistanceLevel)
 }
 
-/** One `19` poll per this many polls; all the others are `17`. */
-internal const val POLLS_PER_CYCLE = 10
-
 /** Limits polling to 4 requests per second to save the phone's battery. */
 internal const val MIN_POLL_INTERVAL_MS = 250L
 
@@ -106,7 +103,7 @@ internal suspend fun pollRower(
     send: suspend (List<ByteArray>) -> Unit,
 ) {
     val polls = ProFormSportRlProtocol.poll
-    val cycle = List(POLLS_PER_CYCLE - 1) { polls[0] } + listOf(polls[1])
+    val cycle = listOf(polls[0], polls[0], polls[1])
     var index = 0
     var lastStartMs: Long? = null
     while (currentCoroutineContext().isActive) {
