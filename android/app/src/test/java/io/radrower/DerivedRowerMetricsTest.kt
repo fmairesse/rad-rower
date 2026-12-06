@@ -40,10 +40,10 @@ class DerivedRowerMetricsTest {
         poll17(2_600, 120, 4)
         val second = poll17(3_000, 90, 5)
         assertEquals(2.0, second.strokesCount!!.value!!, 0.0)
-        assertEquals(25.0, second.cadenceSpm!!.value!!, 0.01)
+        assertEquals(25.0, second.cadenceSpm!!.value!!, 0.0)
         val third = poll17(5_400, 95, 7)
         assertEquals(3.0, third.strokesCount!!.value!!, 0.0)
-        assertEquals(25.0, third.cadenceSpm!!.value!!, 0.01)
+        assertEquals(25.0, third.cadenceSpm!!.value!!, 0.0)
         assertEquals(0.0, poll17(11_000, 95, 9).cadenceSpm!!.value!!, 0.0)
     }
 

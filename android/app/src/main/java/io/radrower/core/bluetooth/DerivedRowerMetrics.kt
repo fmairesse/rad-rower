@@ -1,5 +1,7 @@
 package io.radrower.core.bluetooth
 
+import kotlin.math.roundToInt
+
 private const val SPEED_WINDOW_MS = 2_000L
 private const val CADENCE_INTERVALS = 3
 private const val STROKE_TIMEOUT_MS = 5_000L
@@ -86,6 +88,6 @@ internal class DerivedRowerMetrics {
         val last = strokeTimes.lastOrNull() ?: return 0.0
         if (strokeTimes.size < 2 || nowMs - last > STROKE_TIMEOUT_MS) return 0.0
         val intervalMs = (last - strokeTimes.first()).toDouble() / (strokeTimes.size - 1)
-        return 60_000.0 / intervalMs
+        return (60_000.0 / intervalMs).roundToInt().toDouble()
     }
 }

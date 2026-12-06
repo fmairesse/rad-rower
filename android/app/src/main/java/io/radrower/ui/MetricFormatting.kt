@@ -12,6 +12,7 @@ internal fun formatMetric(
             val seconds = value.toInt()
             return "%d:%02d".format(seconds / 60, seconds % 60)
         }
+        if (key == "cadenceSpm") return NumberFormat.getIntegerInstance().format(value)
         return NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(value)
     }
     return value.toString()

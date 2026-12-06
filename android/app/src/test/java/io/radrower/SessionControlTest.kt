@@ -109,5 +109,6 @@ class SessionControlTest {
         assertEquals("5:03", formatMetric("paceSPer500M", 303))
         assertEquals("—", formatMetric("powerW", null))
         assertEquals("1", formatMetric("resistanceLevel", 1))
+        assertEquals("25", formatMetric("cadenceSpm", 24.6))
     }
 }
