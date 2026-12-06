@@ -49,7 +49,7 @@ class Samples:
 
 
 async def poll(rower, deadline, disconnected, now):
-    cycle = (POLL[0], POLL[1], POLL[0])
+    cycle = (POLL[0],) * 9 + (POLL[1],)
     index = 0
     while now() < deadline:
         if disconnected.is_set():

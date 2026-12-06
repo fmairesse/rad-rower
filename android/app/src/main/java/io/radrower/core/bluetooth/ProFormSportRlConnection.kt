@@ -95,11 +95,23 @@ internal fun normalizeRowerMetrics(
     return NormalizedRowerMetrics(update.copy(resistanceLevel = MetricUpdate(resistanceLevel)), resistanceLevel)
 }
 
-internal suspend fun pollRower(send: suspend (List<ByteArray>) -> Unit) {
+/** One `19` poll per this many polls; all the others are `17`. */
+internal const val POLLS_PER_CYCLE = 10
+
+/** Limits polling to 4 requests per second to save the phone's battery. */
+internal const val MIN_POLL_INTERVAL_MS = 250L
+
+internal suspend fun pollRower(
+    nowMs: () -> Long = SystemClock::elapsedRealtime,
+    send: suspend (List<ByteArray>) -> Unit,
+) {
     val polls = ProFormSportRlProtocol.poll
-    val cycle = listOf(polls[0], polls[1], polls[0])
+    val cycle = List(POLLS_PER_CYCLE - 1) { polls[0] } + listOf(polls[1])
     var index = 0
+    var lastStartMs: Long? = null
     while (currentCoroutineContext().isActive) {
+        lastStartMs?.let { delay(maxOf(0L, MIN_POLL_INTERVAL_MS - (nowMs() - it))) }
+        lastStartMs = nowMs()
         send(cycle[index])
         index = (index + 1) % cycle.size
     }
@@ -273,6 +285,7 @@ internal class ProFormSportRlConnection(
 
     private inner class GattSession {
         private val assembler = ProFormSportRlProtocol.MessageAssembler()
+        private val derivedMetrics = DerivedRowerMetrics()
         private val writes = Mutex()
         private val connected = CompletableDeferred<Unit>()
         private val disconnected = CompletableDeferred<String>()
@@ -374,7 +387,8 @@ internal class ProFormSportRlConnection(
         }
 
         private fun updateMetrics(metrics: ProFormSportRlProtocol.Metrics) {
-            val normalized = normalizeRowerMetrics(rowerMetricsUpdate(metrics), resistanceLevel, maxResistanceLevel)
+            val update = derivedMetrics.complete(metrics, rowerMetricsUpdate(metrics), SystemClock.elapsedRealtime())
+            val normalized = normalizeRowerMetrics(update, resistanceLevel, maxResistanceLevel)
             resistanceLevel = normalized.resistanceLevel
             onMetrics(normalized.update)
             val now = SystemClock.elapsedRealtime()

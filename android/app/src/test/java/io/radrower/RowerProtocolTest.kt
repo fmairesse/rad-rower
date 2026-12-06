@@ -22,34 +22,44 @@ import java.security.MessageDigest
 
 class RowerProtocolTest {
     @OptIn(ExperimentalCoroutinesApi::class)
-    @Test fun pollingPrioritizesPowerAndContinuesImmediatelyAfterEachCompletedWrite() = runTest {
+    @Test fun pollingSendsOneMotionPollPerTenAndContinuesImmediatelyAfterEachCompletedWrite() = runTest {
         val starts = mutableListOf<Pair<Long, List<ByteArray>>>()
         val job = backgroundScope.launch {
-            pollRower { frames ->
+            pollRower(nowMs = { testScheduler.currentTime }) { frames ->
                 starts += testScheduler.currentTime to frames
                 delay(250)
             }
         }
         runCurrent()
-        advanceTimeBy(1_500)
+        advanceTimeBy(5_000)
         runCurrent()
-        assertEquals(listOf(0L, 250L, 500L, 750L, 1_000L, 1_250L, 1_500L), starts.map { it.first })
+        assertEquals((0L..5_000L step 250L).toList(), starts.map { it.first })
         assertEquals(
-            listOf(
-                ProFormSportRlProtocol.poll[0],
-                ProFormSportRlProtocol.poll[1],
-                ProFormSportRlProtocol.poll[0],
-                ProFormSportRlProtocol.poll[0],
-                ProFormSportRlProtocol.poll[1],
-                ProFormSportRlProtocol.poll[0],
-                ProFormSportRlProtocol.poll[0],
-            ),
+            List(21) { index ->
+                if (index % 10 == 9) ProFormSportRlProtocol.poll[1] else ProFormSportRlProtocol.poll[0]
+            },
             starts.map { it.second },
         )
         job.cancel()
         advanceTimeBy(500)
         runCurrent()
-        assertEquals(7, starts.size)
+        assertEquals(21, starts.size)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun pollingNeverStartsMoreThanFourPollsPerSecond() = runTest {
+        val starts = mutableListOf<Long>()
+        val job = backgroundScope.launch {
+            pollRower(nowMs = { testScheduler.currentTime }) {
+                starts += testScheduler.currentTime
+                delay(100)
+            }
+        }
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(listOf(0L, 250L, 500L, 750L, 1_000L), starts)
+        job.cancel()
     }
 
     private fun telemetry(): ByteArray =
