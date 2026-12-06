@@ -119,6 +119,17 @@ Les `17`/`19` (QZ) comme les `18`/`19` (iFit) suffisent comme poll.
 deux messages complets doit rester < 10 s), nécessité réelle de chaque échange
 d’init, et état du voyant iFit pendant la connexion.
 
+For a polling-rate experiment, run `cd bleak && poetry run python
+09-poll-benchmark.py`. The default is 100 ms for 60 s; `--interval` and
+`--duration` are in seconds. It uses the existing setup and alternating
+`17`/`19` polls without session-control commands. It summarizes actual poll
+intervals, write durations and notification integrity without per-frame logging.
+The interval is measured between poll starts; if an entire write exceeds it,
+the next poll starts immediately without accumulating a backlog.
+Notifications received during a one-second drain after polling are included in
+the totals. Counts alone do not establish which poll produced each response or
+whether the metrics were refreshed.
+
 ### Poll d’iFit (capture connexion seule)
 
 1 175 écritures vers `0x000e` et 1 364 notifications en ~134 s. Après la
