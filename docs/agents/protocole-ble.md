@@ -140,6 +140,13 @@ power and `19` by stroke data, but the exact response mapping and the effect of
 repeating `17` have not been established. The actual rate, response mix and
 stability still need validation on an Android device with the rower.
 
+To capture samples using the Android polling cycle, run `cd bleak && poetry run
+python 10-samples-csv.py 60 > ~/samples.csv` (duration in seconds). The CSV is
+written after capture; status and warnings go to stderr. Rows correspond to
+individual decoded updates, so metrics absent from an update remain empty. The
+elapsed time comes from the rower. The script does not start a workout; keep
+captured workout data outside Git.
+
 ### Poll d’iFit (capture connexion seule)
 
 1 175 écritures vers `0x000e` et 1 364 notifications en ~134 s. Après la
