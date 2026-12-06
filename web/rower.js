@@ -3,6 +3,8 @@ import {
   MessageAssembler, decodeMessage, decodeMotionFrame,
 } from "./protocol.js";
 
+const POLL_INTERVAL_MS = 400;
+
 export function normalizeMetrics(metrics, previousResistanceLevel = 1) {
   const resistanceLevel = Number.isInteger(metrics.resistanceLevel) &&
     metrics.resistanceLevel >= 1 && metrics.resistanceLevel <= 24
@@ -146,11 +148,13 @@ export class RowerConnection {
 
   send(session, frames) {
     const operation = session.writes.then(async () => {
+      const startedAt = performance.now();
       for (const frame of frames) {
         this.check(session);
         await session.write.writeValueWithResponse(frame);
         this.check(session);
       }
+      return startedAt;
     });
     session.writes = operation.catch(() => {});
     return operation;
@@ -195,14 +199,10 @@ export class RowerConnection {
 
   async poll(session) {
     let index = 0;
-    let nextAt = performance.now();
     while (!session.abort.signal.aborted) {
-      await this.send(session, POLL[index % POLL.length]);
+      const startedAt = await this.send(session, POLL[index % POLL.length]);
       index += 1;
-      nextAt += 600;
-      // Do not burst old polls after a suspended browser tab resumes.
-      if (nextAt < performance.now()) nextAt = performance.now() + 600;
-      await wait(Math.max(0, nextAt - performance.now()), session.abort.signal);
+      await wait(Math.max(0, startedAt + POLL_INTERVAL_MS - performance.now()), session.abort.signal);
     }
   }
 

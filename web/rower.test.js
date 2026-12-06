@@ -119,8 +119,8 @@ test("subscribes before exact init, alternates complete polls, stops and reconne
     .map((frame) => Array.from(frame));
   await until(() => f.writes.length >= expected.length);
   assert.deepEqual(f.writes.slice(0, expected.length), expected);
-  assert.ok(f.writeTimes[28] - f.writeTimes[25] >= 550, "Poll spacing must be about 600 ms");
-  assert.ok(f.writeTimes[31] - f.writeTimes[28] >= 550);
+  assert.ok(f.writeTimes[28] - f.writeTimes[25] >= 350, "Poll spacing must be about 400 ms");
+  assert.ok(f.writeTimes[31] - f.writeTimes[28] >= 350);
   f.connection.disconnect();
   const count = f.writes.length;
   await delay(650);
@@ -130,6 +130,53 @@ test("subscribes before exact init, alternates complete polls, stops and reconne
   assert.deepEqual(f.errors, []);
   await f.connection.connect();
   assert.equal(f.events.at(-1), "streaming");
+});
+
+test("polls every 400 ms without accumulating late polls", async (t) => {
+  let now = 0;
+  const starts = [];
+  const waits = [];
+  const controller = new AbortController();
+  const { connection } = fixture();
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(globalThis, "setTimeout", (callback, milliseconds) => {
+    waits.push(milliseconds);
+    queueMicrotask(() => {
+      now += milliseconds;
+      callback();
+    });
+    return 1;
+  });
+  connection.send = async () => {
+    if (starts.length === 2) now += 200;
+    const startedAt = now;
+    starts.push(now);
+    now += starts.length === 2 ? 500 : 10;
+    if (starts.length === 4) controller.abort();
+    return startedAt;
+  };
+  await assert.rejects(connection.poll({ abort: controller }), { name: "AbortError" });
+  assert.deepEqual(starts, [0, 400, 1100, 1500]);
+  assert.deepEqual(waits, [390, 0, 390]);
+});
+
+test("measures poll start after queued writes finish", async (t) => {
+  let now = 0;
+  let release;
+  const pendingWrite = new Promise((resolve) => { release = resolve; });
+  const { connection } = fixture();
+  const session = {
+    abort: new AbortController(),
+    device: { gatt: { connected: true } },
+    writes: pendingWrite,
+    write: { async writeValueWithResponse() {} },
+  };
+  connection.session = session;
+  t.mock.method(performance, "now", () => now);
+  const sending = connection.send(session, POLL[0]);
+  now = 200;
+  release();
+  assert.equal(await sending, 200);
 });
 
 test("normalizes resistance and automatic-stop state before publishing metrics", () => {

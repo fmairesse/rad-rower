@@ -130,6 +130,10 @@ Notifications received during a one-second drain after polling are included in
 the totals. Counts alone do not establish which poll produced each response or
 whether the metrics were refreshed.
 
+The web client targets 400 ms between poll starts and does not replay missed
+polls. Its actual cadence depends on BLE write duration and browser scheduling;
+this setting still needs validation with the rower and Web Bluetooth.
+
 ### Poll d’iFit (capture connexion seule)
 
 1 175 écritures vers `0x000e` et 1 364 notifications en ~134 s. Après la
