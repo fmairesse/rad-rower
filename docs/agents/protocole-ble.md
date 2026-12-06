@@ -133,6 +133,9 @@ whether the metrics were refreshed.
 The web client targets 400 ms between poll starts and does not replay missed
 polls. Its actual cadence depends on BLE write duration and browser scheduling;
 this setting still needs validation with the rower and Web Bluetooth.
+Android sends the next poll as soon as the previous message has been written,
+without an additional delay. Its achievable rate and stability still need
+validation on an Android device with the rower.
 
 ### Poll d’iFit (capture connexion seule)
 

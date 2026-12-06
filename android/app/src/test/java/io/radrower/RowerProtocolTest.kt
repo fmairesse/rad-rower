@@ -5,7 +5,14 @@ import io.radrower.core.bluetooth.MetricUpdate
 import io.radrower.core.bluetooth.RowerMetricUpdate
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.bluetooth.normalizeRowerMetrics
+import io.radrower.core.bluetooth.pollRower
 import io.radrower.core.bluetooth.rowerMetricsUpdate
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,6 +21,34 @@ import org.junit.Test
 import java.security.MessageDigest
 
 class RowerProtocolTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun pollingContinuesImmediatelyAfterEachCompletedWrite() = runTest {
+        val starts = mutableListOf<Pair<Long, List<ByteArray>>>()
+        val job = backgroundScope.launch {
+            pollRower { frames ->
+                starts += testScheduler.currentTime to frames
+                delay(250)
+            }
+        }
+        runCurrent()
+        advanceTimeBy(750)
+        runCurrent()
+        assertEquals(listOf(0L, 250L, 500L, 750L), starts.map { it.first })
+        assertEquals(
+            listOf(
+                ProFormSportRlProtocol.poll[0],
+                ProFormSportRlProtocol.poll[1],
+                ProFormSportRlProtocol.poll[0],
+                ProFormSportRlProtocol.poll[1],
+            ),
+            starts.map { it.second },
+        )
+        job.cancel()
+        advanceTimeBy(500)
+        runCurrent()
+        assertEquals(4, starts.size)
+    }
+
     private fun telemetry(): ByteArray =
         ByteArray(50).apply {
             intArrayOf(1, 4, 2, 0x2e, 0x14, 0x2e, 2, 2).forEachIndexed { index, value ->

@@ -23,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -92,6 +93,14 @@ internal fun normalizeRowerMetrics(
             ?.takeIf { it in 1..maxResistanceLevel }
             ?: previousResistanceLevel
     return NormalizedRowerMetrics(update.copy(resistanceLevel = MetricUpdate(resistanceLevel)), resistanceLevel)
+}
+
+internal suspend fun pollRower(send: suspend (List<ByteArray>) -> Unit) {
+    var index = 0
+    while (currentCoroutineContext().isActive) {
+        send(ProFormSportRlProtocol.poll[index])
+        index = (index + 1) % ProFormSportRlProtocol.poll.size
+    }
 }
 
 @SuppressLint("MissingPermission")
@@ -477,11 +486,9 @@ internal class ProFormSportRlConnection(
         }
 
         suspend fun poll() {
-            var index = 0
-            while (scope.isActive) {
+            pollRower { frames ->
                 if (disconnected.isCompleted) error(disconnected.await())
-                send(ProFormSportRlProtocol.poll[index++ % ProFormSportRlProtocol.poll.size])
-                delay(600.milliseconds)
+                send(frames)
             }
         }
 
