@@ -22,7 +22,7 @@ import java.security.MessageDigest
 
 class RowerProtocolTest {
     @OptIn(ExperimentalCoroutinesApi::class)
-    @Test fun pollingContinuesImmediatelyAfterEachCompletedWrite() = runTest {
+    @Test fun pollingPrioritizesPowerAndContinuesImmediatelyAfterEachCompletedWrite() = runTest {
         val starts = mutableListOf<Pair<Long, List<ByteArray>>>()
         val job = backgroundScope.launch {
             pollRower { frames ->
@@ -31,22 +31,25 @@ class RowerProtocolTest {
             }
         }
         runCurrent()
-        advanceTimeBy(750)
+        advanceTimeBy(1_500)
         runCurrent()
-        assertEquals(listOf(0L, 250L, 500L, 750L), starts.map { it.first })
+        assertEquals(listOf(0L, 250L, 500L, 750L, 1_000L, 1_250L, 1_500L), starts.map { it.first })
         assertEquals(
             listOf(
                 ProFormSportRlProtocol.poll[0],
                 ProFormSportRlProtocol.poll[1],
                 ProFormSportRlProtocol.poll[0],
+                ProFormSportRlProtocol.poll[0],
                 ProFormSportRlProtocol.poll[1],
+                ProFormSportRlProtocol.poll[0],
+                ProFormSportRlProtocol.poll[0],
             ),
             starts.map { it.second },
         )
         job.cancel()
         advanceTimeBy(500)
         runCurrent()
-        assertEquals(4, starts.size)
+        assertEquals(7, starts.size)
     }
 
     private fun telemetry(): ByteArray =

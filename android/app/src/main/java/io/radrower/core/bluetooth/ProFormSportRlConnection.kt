@@ -96,10 +96,12 @@ internal fun normalizeRowerMetrics(
 }
 
 internal suspend fun pollRower(send: suspend (List<ByteArray>) -> Unit) {
+    val polls = ProFormSportRlProtocol.poll
+    val cycle = listOf(polls[0], polls[1], polls[0])
     var index = 0
     while (currentCoroutineContext().isActive) {
-        send(ProFormSportRlProtocol.poll[index])
-        index = (index + 1) % ProFormSportRlProtocol.poll.size
+        send(cycle[index])
+        index = (index + 1) % cycle.size
     }
 }
 
