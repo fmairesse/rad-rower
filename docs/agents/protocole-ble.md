@@ -149,8 +149,14 @@ computed: they come from `19` only, because the rower updates them about once pe
 stroke and a value derived from `17` distances did not match the console. `17`
 samples therefore have no speed or pace and `19` samples have no power. Stroke
 detection is an estimate: one counter increment in a 60 s capture had no power
-change. The actual rate, response mix and stability still need validation on an
-Android device with the rower.
+change.
+
+**User-reported Android test (2026-12-07):** metrics were responsive and nearly
+in sync with the rower display; derived cadence generally matched the console,
+and rower-reported speed matched well. In the exported samples, all 271 speed
+rows followed a power row, with a 240 ms median reception gap (175–407 ms);
+35 had a different stroke count from the preceding power row. These observations
+do not establish exact request–response correspondence or long-term stability.
 
 To capture samples using the Android polling cycle, run `cd bleak && poetry run
 python 10-samples-csv.py 60 > ~/samples.csv` (duration in seconds). The CSV is

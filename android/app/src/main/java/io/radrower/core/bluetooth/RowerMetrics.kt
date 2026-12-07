@@ -20,6 +20,7 @@ internal data class RowerMetricUpdate(
     val cadenceSpm: MetricUpdate<Double>? = null,
     val paceSPer500M: MetricUpdate<Double>? = null,
     val averagePace: MetricUpdate<Double>? = null,
+    val calculatedAveragePace: MetricUpdate<Double>? = null,
     val speedKmh: MetricUpdate<Double>? = null,
 )
 
@@ -41,6 +42,7 @@ internal data class RowerReadings(
     val cadenceSpm: MetricReading<Double>? = null,
     val paceSPer500M: MetricReading<Double>? = null,
     val averagePace: MetricReading<Double>? = null,
+    val calculatedAveragePace: MetricReading<Double>? = null,
     val speedKmh: MetricReading<Double>? = null,
 ) {
     val isEmpty: Boolean
@@ -48,7 +50,7 @@ internal data class RowerReadings(
             elapsedS == null && caloriesKcal == null && averageWatts == null && paused == null &&
             caloriesPerHour == null && heartRateBpm == null && averageHeartRateBpm == null &&
             strokesCount == null && cadenceSpm == null && paceSPer500M == null &&
-            averagePace == null && speedKmh == null
+            averagePace == null && calculatedAveragePace == null && speedKmh == null
 
     fun apply(update: RowerMetricUpdate, receivedAt: Long): RowerReadings {
         fun <T> MetricUpdate<T>?.readingOr(previous: MetricReading<T>?): MetricReading<T>? =
@@ -70,6 +72,7 @@ internal data class RowerReadings(
             cadenceSpm = update.cadenceSpm.readingOr(cadenceSpm),
             paceSPer500M = update.paceSPer500M.readingOr(paceSPer500M),
             averagePace = update.averagePace.readingOr(averagePace),
+            calculatedAveragePace = update.calculatedAveragePace.readingOr(calculatedAveragePace),
             speedKmh = update.speedKmh.readingOr(speedKmh),
         )
     }

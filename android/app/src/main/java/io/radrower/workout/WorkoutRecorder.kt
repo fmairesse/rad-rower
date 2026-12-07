@@ -3,6 +3,8 @@ package io.radrower.workout
 import android.os.SystemClock
 import io.radrower.core.bluetooth.RowerMetricUpdate
 import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.bluetooth.WorkoutContinuity
+import io.radrower.core.bluetooth.workoutContinuity
 import io.radrower.core.data.Segment
 import io.radrower.core.data.Workout
 import io.radrower.core.data.WorkoutDao
@@ -135,26 +137,11 @@ internal class WorkoutRecorder(
         val state = stateUpdate?.value
         val priorGap = gap
         if (priorGap != null) {
-            if (stateUpdate == null) return
-            if (state == null) return
             val workout = requireNotNull(current)
-            val comparable = listOf(
-                workout.elapsedS to event.metrics.elapsedS?.value,
-                workout.distanceM to event.metrics.distanceM?.value,
-            ).mapNotNull { (previous, next) ->
-                if (previous != null && next != null && next.isFinite() && next >= 0) {
-                    previous to next
-                } else {
-                    null
-                }
-            }
-            if (state == SessionState.UNKNOWN && comparable.isEmpty()) return
-            val continuous = state in listOf(SessionState.IN_PROGRESS, SessionState.PAUSED, SessionState.UNKNOWN) &&
-                comparable.isNotEmpty() &&
-                comparable.all { (previous, next) -> next >= previous }
-            if (!continuous) {
-                if (state == SessionState.UNKNOWN) return
-                interrupt(Event.Disconnect(priorGap.timestamp))
+            when (workoutContinuity(workout.elapsedS, workout.distanceM, event.metrics)) {
+                WorkoutContinuity.WAIT -> return
+                WorkoutContinuity.NEW -> interrupt(Event.Disconnect(priorGap.timestamp))
+                WorkoutContinuity.CONTINUOUS -> Unit
             }
         }
         val previous = current
