@@ -5,14 +5,19 @@ import io.radrower.core.bluetooth.MetricReading
 import io.radrower.core.bluetooth.RowerReadings
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.bluetooth.WorkoutAction
 import io.radrower.core.data.Workout
 import io.radrower.core.data.WorkoutSummary
 import io.radrower.ui.formatMetric
 import io.radrower.history.list.HistoryListScreen
 import io.radrower.history.list.HistoryReadState
 import io.radrower.home.HomeScreen
-import io.radrower.navigation.RadRowerScreens
+import io.radrower.navigation.RadRowerScreens as AppRadRowerScreens
+import io.radrower.workout.BluetoothAvailability
+import io.radrower.workout.WorkoutControlState
+import io.radrower.workout.workoutScreenState
 import android.os.SystemClock
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -81,6 +86,7 @@ class HistoryListScreenTest {
                 onDeleteWorkout = {},
             )
         }
+
         val date =
             DateFormat
                 .getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -93,6 +99,62 @@ class HistoryListScreenTest {
         compose.onNodeWithText("Duration: —").assertIsDisplayed()
         compose.onNodeWithText("Distance: —").assertIsDisplayed()
         compose.onNodeWithText("Calories: —").assertIsDisplayed()
+    }
+
+    @Composable
+    private fun RadRowerScreens(
+        state: RowerUiState,
+        permissionGranted: Boolean,
+        bluetoothEnabled: Boolean,
+        bluetoothAvailable: Boolean,
+        onPermission: () -> Unit,
+        onEnableBluetooth: () -> Unit,
+        onRetry: () -> Unit,
+        onToggle: () -> Unit,
+        onStop: () -> Unit,
+        summary: WorkoutSummary?,
+        history: kotlinx.coroutines.flow.StateFlow<HistoryReadState>,
+        storageError: String?,
+        summaryError: String? = null,
+        exportMessage: String? = null,
+        exportEnabled: Boolean = true,
+        onExportEnabledChange: (Boolean) -> Unit = {},
+        onDeleteWorkout: (String) -> Unit,
+        deleteError: String? = null,
+    ) {
+        val now = SystemClock.elapsedRealtime()
+        AppRadRowerScreens(
+            state = state,
+            workoutState = workoutScreenState(
+                state,
+                BluetoothAvailability(permissionGranted, bluetoothEnabled, bluetoothAvailable),
+                now,
+                control = if (state.controlling && state.sessionState(now) == SessionState.IN_PROGRESS) {
+                    WorkoutControlState(pending = WorkoutAction.PAUSE)
+                } else {
+                    WorkoutControlState()
+                },
+            ),
+            permissionGranted = permissionGranted,
+            bluetoothEnabled = bluetoothEnabled,
+            bluetoothAvailable = bluetoothAvailable,
+            onPermission = onPermission,
+            onEnableBluetooth = onEnableBluetooth,
+            onRetry = onRetry,
+            onToggle = onToggle,
+            onPause = onToggle,
+            onResume = onToggle,
+            onStop = onStop,
+            summary = summary,
+            history = history,
+            storageError = storageError,
+            summaryError = summaryError,
+            exportMessage = exportMessage,
+            exportEnabled = exportEnabled,
+            onExportEnabledChange = onExportEnabledChange,
+            onDeleteWorkout = onDeleteWorkout,
+            deleteError = deleteError,
+        )
     }
 
     @Test fun historyContainsAllWorkoutsNotOnlyTheFirstFive() {

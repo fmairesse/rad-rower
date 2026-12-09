@@ -6,9 +6,29 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.StateFlow
+import java.util.UUID
 
 internal enum class ConnectionState { DISCONNECTED, SCANNING, CONNECTING, INITIALIZING, STREAMING }
+
+internal enum class WorkoutAction(val expectedState: SessionState) {
+    PAUSE(SessionState.IN_PROGRESS),
+    RESUME(SessionState.PAUSED),
+}
+
+internal sealed interface WorkoutCommandResult {
+    data object Confirmed : WorkoutCommandResult
+    data class Failed(val message: String) : WorkoutCommandResult
+}
+
+internal sealed interface WorkoutCommandRequest {
+    data class Accepted(val id: UUID, val result: Deferred<WorkoutCommandResult>) : WorkoutCommandRequest
+    data class Rejected(val message: String) : WorkoutCommandRequest
+}
+
+internal fun workoutActionStillValid(action: WorkoutAction, state: RowerUiState, now: Long): Boolean =
+    state.connection == ConnectionState.STREAMING && state.sessionState(now) == action.expectedState
 
 internal data class RowerUiState(
     val connection: ConnectionState = ConnectionState.DISCONNECTED,
@@ -59,6 +79,9 @@ internal interface RowerClient {
      * or resume according to the current session state.
      */
     fun control(stop: Boolean)
+
+    /** Requests an explicit pause or resume against the current device state. */
+    fun requestWorkoutAction(action: WorkoutAction): WorkoutCommandRequest
 }
 
 /**

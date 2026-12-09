@@ -13,6 +13,10 @@ with Python/Bleak are the protocol reference for the Android and web clients.
 - Android has a Compose UI, a foreground BLE tracking service, Room workout
   storage, and optional Health Connect export. The current service lifecycle and
   export still need real-device validation.
+- Pause/resume request state lives in `RowerViewModel`, with request-correlated
+  results from the tracking service and BLE confirmation from session telemetry.
+  It survives screen recreation/navigation while those owners remain alive, but
+  is not restored after process death.
 - The web client is a static PWA with Web Bluetooth, local workout storage, and
   optional exports. Its real BLE connection still needs a hardware trial.
 - The current Android history aggregate tests need to be run on an authorized,

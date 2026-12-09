@@ -31,82 +31,27 @@ import io.radrower.ui.theme.RadRowerTheme
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
-private enum class PendingControl { PAUSE, RESUME }
-
 @Composable
 internal fun RowerScreen(
-    state: RowerUiState,
-    permissionGranted: Boolean,
-    bluetoothEnabled: Boolean,
-    bluetoothAvailable: Boolean,
+    screenState: WorkoutScreenState,
     onPermission: () -> Unit,
     onEnableBluetooth: () -> Unit,
     onRetry: () -> Unit,
-    onToggle: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
     onStop: () -> Unit,
 ) {
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = SystemClock.elapsedRealtime()
-            delay(1_000.milliseconds)
-        }
-    }
-    val sessionState = state.sessionState(now)
-    val connected =
-        state.connection == ConnectionState.STREAMING &&
-            permissionGranted && bluetoothEnabled && bluetoothAvailable
-    val ready = connected && !state.controlling
-    var pendingControl by remember { mutableStateOf<PendingControl?>(null) }
-    var observedControl by remember { mutableStateOf(false) }
-    var controlError by remember { mutableStateOf<String?>(null) }
+    val state = screenState.rower
+    val sessionState = screenState.sessionState
+    val connected = screenState.connected
+    val ready = screenState.ready
+    val showOverlay = screenState.showOverlay
+    val canPause = screenState.canPause
+    val controlError = screenState.control.error
+    val permissionGranted = screenState.availability.permissionGranted
+    val bluetoothEnabled = screenState.availability.enabled
+    val bluetoothAvailable = screenState.availability.available
     var confirmingStop by rememberSaveable { mutableStateOf(false) }
-    val showOverlay =
-        sessionState == SessionState.PAUSED ||
-            (state.workoutActive && (!connected || sessionState == null || sessionState == SessionState.UNKNOWN)) ||
-            pendingControl != null
-    val canPause = ready && sessionState == SessionState.IN_PROGRESS && pendingControl == null
-
-    fun requestToggle(control: PendingControl) {
-        val currentTime = SystemClock.elapsedRealtime()
-        now = currentTime
-        val expectedState =
-            when (control) {
-                PendingControl.PAUSE -> SessionState.IN_PROGRESS
-                PendingControl.RESUME -> SessionState.PAUSED
-            }
-        if (!ready || pendingControl != null || state.sessionState(currentTime) != expectedState) return
-        controlError = null
-        pendingControl = control
-        observedControl = false
-        onToggle()
-    }
-
-    LaunchedEffect(pendingControl) {
-        if (pendingControl != null) {
-            delay(10_000.milliseconds)
-            if (!observedControl) {
-                pendingControl = null
-                controlError = "The rower did not start the command. Check its connection and try again."
-            }
-        }
-    }
-    LaunchedEffect(pendingControl, state.controlling, connected, sessionState) {
-        val pending = pendingControl
-        if (pending != null) {
-            if (state.controlling) observedControl = true
-            val confirmed =
-                when (pending) {
-                    PendingControl.PAUSE -> sessionState == SessionState.PAUSED
-                    PendingControl.RESUME -> sessionState == SessionState.IN_PROGRESS
-                }
-            if (!state.controlling &&
-                (confirmed || observedControl || !connected)
-            ) {
-                pendingControl = null
-            }
-        }
-    }
     LaunchedEffect(showOverlay) {
         if (!showOverlay) confirmingStop = false
     }
@@ -118,7 +63,7 @@ internal fun RowerScreen(
         when {
             confirmingStop -> confirmingStop = false
             showOverlay -> Unit
-            canPause -> requestToggle(PendingControl.PAUSE)
+            canPause -> onPause()
         }
     }
     val status =
@@ -146,7 +91,7 @@ internal fun RowerScreen(
             }
         }
     val errorMessage =
-        listOfNotNull(state.message, controlError)
+        listOfNotNull(state.message, controlError).distinct()
             .joinToString("\n")
             .takeIf { it.isNotEmpty() }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -160,13 +105,13 @@ internal fun RowerScreen(
             val dashboardInteraction = remember { MutableInteractionSource() }
             RowerMetrics(
                 state = state,
-                now = now,
+                now = screenState.now,
                 modifier =
                     Modifier.fillMaxSize().testTag("dashboardGrid").clickable(
                         interactionSource = dashboardInteraction,
                         indication = null,
                         enabled = canPause,
-                        onClick = { requestToggle(PendingControl.PAUSE) },
+                        onClick = onPause,
                     ),
             )
             if (showOverlay) {
@@ -179,14 +124,14 @@ internal fun RowerScreen(
                     permissionGranted = permissionGranted,
                     bluetoothEnabled = bluetoothEnabled,
                     bluetoothAvailable = bluetoothAvailable,
-                    controlPending = pendingControl != null,
+                    controlPending = screenState.control.pending != null,
                     controlError = controlError,
                     confirmingStop = confirmingStop,
                     onConfirmingStopChange = { confirmingStop = it },
                     onPermission = onPermission,
                     onEnableBluetooth = onEnableBluetooth,
                     onRetry = onRetry,
-                    onRestart = { requestToggle(PendingControl.RESUME) },
+                    onRestart = onResume,
                     onStop = onStop,
                 )
             }
@@ -220,14 +165,16 @@ private fun RowerScreenPreview(
     }
     RadRowerTheme {
         RowerScreen(
-            state = state(now),
-            permissionGranted = permissionGranted,
-            bluetoothEnabled = bluetoothEnabled,
-            bluetoothAvailable = bluetoothAvailable,
+            screenState = workoutScreenState(
+                state(now),
+                BluetoothAvailability(permissionGranted, bluetoothEnabled, bluetoothAvailable),
+                now,
+            ),
             onPermission = {},
             onEnableBluetooth = {},
             onRetry = {},
-            onToggle = {},
+            onPause = {},
+            onResume = {},
             onStop = {},
         )
     }

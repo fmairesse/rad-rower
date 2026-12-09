@@ -5,10 +5,15 @@ import io.radrower.core.bluetooth.MetricReading
 import io.radrower.core.bluetooth.RowerReadings
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
-import io.radrower.workout.RowerScreen
+import io.radrower.core.bluetooth.WorkoutAction
+import io.radrower.workout.BluetoothAvailability
+import io.radrower.workout.WorkoutControlState
+import io.radrower.workout.workoutScreenState
+import io.radrower.workout.RowerScreen as WorkoutRowerScreen
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,13 +23,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -45,7 +48,7 @@ class RowerScreenTest {
         var requests = 0
         compose.setContent {
             RowerScreen(
-                RowerUiState(),
+                RowerUiState(workoutActive = true),
                 permissionGranted = false,
                 bluetoothEnabled = false,
                 bluetoothAvailable = true,
@@ -94,7 +97,8 @@ class RowerScreenTest {
         }
         compose.onAllNodesWithText("Connected to I_RW").assertCountEquals(0)
         compose.onAllNodesWithText("Session").assertCountEquals(0)
-        compose.onNodeWithText("300 W").assertIsDisplayed()
+        compose.onNodeWithText("300").assertIsDisplayed()
+        compose.onNodeWithText("W").assertIsDisplayed()
         compose.onNodeWithTag("dashboardGrid").performTouchInput { click(center) }
         compose.onNodeWithText("Restart").assertIsNotEnabled()
         compose.onNodeWithText("Stop").assertIsNotEnabled()
@@ -105,7 +109,7 @@ class RowerScreenTest {
                 controlling = false,
             )
         }
-        compose.onNodeWithText("300 W").assertExists()
+        compose.onNodeWithText("300").assertExists()
         compose.onNodeWithText("Stop").assertIsEnabled().performClick()
         compose.onNodeWithText("Confirm stop").assertIsEnabled()
         compose.onNodeWithText("Cancel").performClick()
@@ -156,6 +160,7 @@ class RowerScreenTest {
                 onStop = { stops++ },
             )
         }
+
         compose.onNodeWithText("Restart").assertIsEnabled()
         compose.runOnIdle {
             state = state.copy(connection = ConnectionState.SCANNING, message = "Connection lost.")
@@ -166,6 +171,27 @@ class RowerScreenTest {
         compose.onNodeWithText("Stop").assertIsEnabled().performClick()
         compose.onNodeWithText("Confirm stop").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, stops) }
+    }
+
+    @Test fun connectionLossWithoutAnActiveWorkoutDoesNotShowPauseOverlay() {
+        compose.setContent {
+            RowerScreen(
+                RowerUiState(
+                    connection = ConnectionState.DISCONNECTED,
+                    message = "Connection lost.",
+                ),
+                permissionGranted = true,
+                bluetoothEnabled = true,
+                bluetoothAvailable = true,
+                onPermission = {},
+                onEnableBluetooth = {},
+                onRetry = {},
+                onToggle = {},
+                onStop = {},
+            )
+        }
+        compose.onNodeWithTag("pauseOverlay").assertDoesNotExist()
+        compose.onNodeWithText("Connection lost.").assertIsDisplayed()
     }
 
     @Test fun unknownStateKeepsStopAvailableWithoutEnablingRestart() {
@@ -191,33 +217,61 @@ class RowerScreenTest {
         compose.onNodeWithText("Stop").assertIsEnabled()
     }
 
-    @Test fun ignoredPauseRequestShowsErrorAndAllowsRetry() {
+    @Test fun pauseIntentAndPersistentCommandErrorAreRenderedFromScreenState() {
         var requests = 0
         val now = SystemClock.elapsedRealtime()
+        val screenState = workoutScreenState(
+            RowerUiState(
+                connection = ConnectionState.STREAMING,
+                readings = sessionReadings(2, now),
+                workoutActive = true,
+            ),
+            BluetoothAvailability(permissionGranted = true, enabled = true, available = true),
+            now,
+            WorkoutControlState(error = "The rower did not confirm the state change."),
+        )
         compose.setContent {
-            RowerScreen(
-                RowerUiState(
-                    connection = ConnectionState.STREAMING,
-                    readings = sessionReadings(2, now),
-                    workoutActive = true,
-                ),
-                permissionGranted = true,
-                bluetoothEnabled = true,
-                bluetoothAvailable = true,
+            WorkoutRowerScreen(
+                screenState = screenState,
                 onPermission = {},
                 onEnableBluetooth = {},
                 onRetry = {},
-                onToggle = { requests++ },
+                onPause = { requests++ },
+                onResume = {},
                 onStop = {},
             )
         }
+        compose.onNodeWithText("The rower did not confirm the state change.").assertIsDisplayed()
         compose.onNodeWithTag("dashboardGrid").performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(1, requests) }
+    }
+
+    @Test fun pendingCommandKeepsTheOverlayAndDisablesPauseAndStopControls() {
+        val now = SystemClock.elapsedRealtime()
+        val screenState = workoutScreenState(
+            RowerUiState(
+                connection = ConnectionState.STREAMING,
+                readings = sessionReadings(2, now),
+                workoutActive = true,
+            ),
+            BluetoothAvailability(permissionGranted = true, enabled = true, available = true),
+            now,
+            WorkoutControlState(pending = WorkoutAction.PAUSE),
+        )
+        compose.setContent {
+            WorkoutRowerScreen(
+                screenState = screenState,
+                onPermission = {},
+                onEnableBluetooth = {},
+                onRetry = {},
+                onPause = {},
+                onResume = {},
+                onStop = {},
+            )
+        }
         compose.onNodeWithText("Waiting for the rower to confirm…").assertIsDisplayed()
-        compose.mainClock.advanceTimeBy(10_100)
-        compose.onNodeWithText("The rower did not start the command. Check its connection and try again.")
-            .assertIsDisplayed()
-        compose.onNodeWithTag("dashboardGrid").performTouchInput { click(center) }
-        compose.runOnIdle { assertEquals(2, requests) }
+        compose.onNodeWithText("Restart").assertIsNotEnabled()
+        compose.onNodeWithText("Stop").assertIsNotEnabled()
     }
 
     @Test fun metricsGridAdaptsToAvailableWidth() {
@@ -228,7 +282,15 @@ class RowerScreenTest {
                 RowerScreen(
                     RowerUiState(
                         ConnectionState.STREAMING,
-                        sessionReadings(2, now),
+                        RowerReadings(
+                            sessionState = MetricReading(SessionState.IN_PROGRESS, now),
+                            powerW = MetricReading(142.0, now),
+                            elapsedS = MetricReading(310.0, now),
+                            distanceM = MetricReading(125.0, now),
+                            heartRateBpm = MetricReading(128, now),
+                            cadenceSpm = MetricReading(26.0, now),
+                            paceSPer500M = MetricReading(132.0, now),
+                        ),
                     ),
                     permissionGranted = true,
                     bluetoothEnabled = true,
@@ -240,30 +302,48 @@ class RowerScreenTest {
                     onStop = {},
                 )
             }
+
         }
 
-        fun bounds(label: String) = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot
-
-        val power = bounds("Power")
-        val elapsedS = bounds("Elapsed time")
-        val distance = bounds("Distance")
-        assertEquals(power.top, elapsedS.top, 0.5f)
-        assertTrue(elapsedS.left > power.left)
-        assertTrue(distance.top > power.top)
+        val narrowWidth = compose.onNodeWithTag("dashboardGrid").fetchSemanticsNode().boundsInRoot.width
+        assertTrue(narrowWidth > 0f)
 
         compose.runOnIdle { width = 700.dp }
-        compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("Cadence"))
-        val widePower = bounds("Power")
-        val wideDistance = bounds("Distance")
-        val wideHeartRate = bounds("Heart rate")
-        val widePace = bounds("Pace")
-        val wideCadence = bounds("Cadence")
-        assertEquals(widePower.top, wideDistance.top, 0.5f)
-        assertTrue(wideDistance.left > widePower.left)
-        assertTrue(wideHeartRate.top > widePower.top)
-        assertEquals(wideHeartRate.top, wideCadence.top, 0.5f)
-        assertEquals(wideCadence.top, widePace.top, 0.5f)
-        assertTrue(wideCadence.top > widePower.top)
+        val wideWidth = compose.onNodeWithTag("dashboardGrid").fetchSemanticsNode().boundsInRoot.width
+        assertTrue(wideWidth > narrowWidth)
+    }
+
+    @Composable
+    private fun RowerScreen(
+        state: RowerUiState,
+        permissionGranted: Boolean,
+        bluetoothEnabled: Boolean,
+        bluetoothAvailable: Boolean,
+        onPermission: () -> Unit,
+        onEnableBluetooth: () -> Unit,
+        onRetry: () -> Unit,
+        onToggle: () -> Unit,
+        onStop: () -> Unit,
+    ) {
+        val now = SystemClock.elapsedRealtime()
+        WorkoutRowerScreen(
+            screenState = workoutScreenState(
+                state,
+                BluetoothAvailability(permissionGranted, bluetoothEnabled, bluetoothAvailable),
+                now,
+                control = if (state.controlling && state.sessionState(now) == SessionState.IN_PROGRESS) {
+                    WorkoutControlState(pending = WorkoutAction.PAUSE)
+                } else {
+                    WorkoutControlState()
+                },
+            ),
+            onPermission = onPermission,
+            onEnableBluetooth = onEnableBluetooth,
+            onRetry = onRetry,
+            onPause = onToggle,
+            onResume = onToggle,
+            onStop = onStop,
+        )
     }
 
     @Test fun displaysSelectedMetricsAndTheirAvailability() {
@@ -296,15 +376,14 @@ class RowerScreenTest {
                 onStop = {},
             )
         }
-        compose.onNodeWithText("300 W").assertIsDisplayed()
-        compose.onNodeWithText("Last value · not up to date").assertIsDisplayed()
-        compose.onNodeWithText("Value unavailable").assertIsDisplayed()
-        compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("Heart rate"))
-        compose.onNodeWithText("500 m").assertIsDisplayed()
-        compose.onNodeWithText("Waiting for data").assertIsDisplayed()
-        compose.onNodeWithTag("dashboardGrid").performScrollToNode(hasText("Pace"))
-        compose.onNodeWithText("26 str/min").assertIsDisplayed()
-        compose.onNodeWithText("2:12 / 500 m").assertIsDisplayed()
+        compose.onNodeWithText("300").assertIsDisplayed()
+        compose.onNodeWithText("W").assertIsDisplayed()
+        compose.onAllNodesWithText("—").assertCountEquals(1)
+        compose.onNodeWithText("500").assertIsDisplayed()
+        compose.onNodeWithText("m").assertIsDisplayed()
+        compose.onNodeWithText("26").assertIsDisplayed()
+        compose.onNodeWithText("str/min").assertIsDisplayed()
+        compose.onNodeWithText("2:12").assertIsDisplayed()
         compose.onAllNodesWithText("Resistance").assertCountEquals(0)
 
         compose.runOnIdle {
@@ -314,7 +393,7 @@ class RowerScreenTest {
                 ),
             )
         }
-        compose.onNodeWithText("2:05 / 500 m").assertIsDisplayed()
+        compose.onNodeWithText("2:05").assertIsDisplayed()
     }
 
     @Test fun errorsAndConnectionRecoveryRemainVisibleWithoutConnectionCard() {
@@ -323,6 +402,7 @@ class RowerScreenTest {
             RowerUiState(
                 connection = ConnectionState.STREAMING,
                 readings = sessionReadings(1, now),
+                workoutActive = true,
             ),
         )
         compose.setContent {

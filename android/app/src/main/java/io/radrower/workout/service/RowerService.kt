@@ -22,6 +22,8 @@ import io.radrower.core.bluetooth.RowerDevice
 import io.radrower.core.bluetooth.RowerMetricUpdate
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.bluetooth.WorkoutAction
+import io.radrower.core.bluetooth.WorkoutCommandRequest
 import io.radrower.core.bluetooth.createRowerDevice
 import io.radrower.workout.TrackingEnd
 import io.radrower.workout.WorkoutRecorder
@@ -72,6 +74,10 @@ internal class RowerServiceClient(private val app: RadRowerApplication) : RowerC
     override fun control(stop: Boolean) {
         if (stop) service?.stopWorkout() else service?.toggleWorkout()
     }
+
+    override fun requestWorkoutAction(action: WorkoutAction): WorkoutCommandRequest =
+        service?.requestWorkoutAction(action)
+            ?: WorkoutCommandRequest.Rejected("The rower service is unavailable.")
 
     internal fun publish(state: RowerUiState) {
         mutableState.value = state
@@ -178,6 +184,10 @@ internal class RowerService : Service() {
     }
 
     fun toggleWorkout() = rower.control(false)
+
+    fun requestWorkoutAction(action: WorkoutAction): WorkoutCommandRequest =
+        if (stopping) WorkoutCommandRequest.Rejected("The workout is stopping.")
+        else rower.requestWorkoutAction(action)
 
     fun stopWorkout() {
         if (stopping || !workoutActive) return

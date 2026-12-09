@@ -20,6 +20,7 @@ import io.radrower.history.list.HistoryReadState
 import io.radrower.history.list.HistoryListScreen
 import io.radrower.home.HomeScreen
 import io.radrower.workout.RowerScreen
+import io.radrower.workout.WorkoutScreenState
 import io.radrower.home.canAutomaticallyStartWorkout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +40,7 @@ internal fun canOpenWorkout(state: RowerUiState, now: Long, starting: Boolean): 
 @Composable
 internal fun RadRowerScreens(
     state: RowerUiState,
+    workoutState: WorkoutScreenState,
     permissionGranted: Boolean,
     bluetoothEnabled: Boolean,
     bluetoothAvailable: Boolean,
@@ -46,6 +48,8 @@ internal fun RadRowerScreens(
     onEnableBluetooth: () -> Unit,
     onRetry: () -> Unit,
     onToggle: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
     onStop: () -> Unit,
     summary: WorkoutSummary?,
     history: StateFlow<HistoryReadState>,
@@ -216,8 +220,8 @@ internal fun RadRowerScreens(
             )
         }
         RadRowerScreen.WORKOUT -> RowerScreen(
-            state, permissionGranted, bluetoothEnabled, bluetoothAvailable,
-            onPermission, onEnableBluetooth, onRetry, onToggle,
+            workoutState,
+            onPermission, onEnableBluetooth, onRetry, onPause, onResume,
             onStop = {
                 if (state.workoutActive) {
                     stoppingForHome = true

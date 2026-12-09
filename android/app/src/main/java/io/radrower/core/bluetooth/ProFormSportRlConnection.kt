@@ -41,6 +41,9 @@ internal data class NormalizedRowerMetrics(
     val resistanceLevel: Int,
 )
 
+private class WorkoutActionChangedException :
+    IllegalStateException("The rower state changed or is unavailable. Try again.")
+
 internal fun rowerMetricsUpdate(metrics: ProFormSportRlProtocol.Metrics): RowerMetricUpdate =
     when (metrics) {
         is ProFormSportRlProtocol.Telemetry -> RowerMetricUpdate(
@@ -204,27 +207,80 @@ internal class ProFormSportRlConnection(
     }
 
     override fun control(stop: Boolean) {
-        val active = session ?: return
+        startControl(stop, action = null)
+    }
+
+    override fun requestWorkoutAction(action: WorkoutAction): WorkoutCommandRequest =
+        startControl(stop = false, action = action)
+
+    private fun startControl(stop: Boolean, action: WorkoutAction?): WorkoutCommandRequest {
+        val active = session ?: return WorkoutCommandRequest.Rejected("The rower is disconnected.")
         val snapshot = mutableState.value
         val rowerState = snapshot.sessionState(SystemClock.elapsedRealtime())
-        val steps = commandSteps(rowerState, stop) ?: return
-        if (snapshot.connection != ConnectionState.STREAMING || snapshot.controlling) return
+        val expectedState = action?.expectedState
+        if (snapshot.connection != ConnectionState.STREAMING) {
+            return WorkoutCommandRequest.Rejected("The rower is disconnected.")
+        }
+        if (snapshot.controlling) {
+            return WorkoutCommandRequest.Rejected("A rower command is already in progress.")
+        }
+        if (expectedState != null && rowerState != expectedState) {
+            return WorkoutCommandRequest.Rejected("The rower state changed or is unavailable. Try again.")
+        }
+        val steps = commandSteps(expectedState ?: rowerState, stop)
+            ?: return WorkoutCommandRequest.Rejected("The rower state does not allow this command.")
+        val result = CompletableDeferred<WorkoutCommandResult>()
+        val requestId = UUID.randomUUID()
         mutableState.value = snapshot.copy(controlling = true, message = null)
         controlJob =
             scope.launch {
                 try {
-                    runCommandSteps(steps) { step ->
-                        active.command(step.messages, step.expectedState, step.required)
+                    if (action != null && (
+                        session !== active ||
+                            !workoutActionStillValid(
+                                action,
+                                mutableState.value,
+                                SystemClock.elapsedRealtime(),
+                            )
+                    )) {
+                        val message = "The rower state changed or is unavailable. Try again."
+                        result.complete(WorkoutCommandResult.Failed(message))
+                        mutableState.value = mutableState.value.copy(message = message)
+                        return@launch
                     }
+                    runCommandSteps(steps) { step ->
+                        active.command(
+                            step.messages,
+                            step.expectedState,
+                            step.required,
+                            validateBeforeSend = action?.let { requestedAction ->
+                                {
+                                    if (session !== active ||
+                                        !workoutActionStillValid(
+                                            requestedAction,
+                                            mutableState.value,
+                                            SystemClock.elapsedRealtime(),
+                                        )
+                                    ) {
+                                        throw WorkoutActionChangedException()
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    result.complete(WorkoutCommandResult.Confirmed)
                 } catch (cancelled: CancellationException) {
+                    result.complete(WorkoutCommandResult.Failed("The rower command was interrupted."))
                     throw cancelled
                 } catch (error: Exception) {
+                    val message = error.message ?: "Session command failed."
+                    result.complete(WorkoutCommandResult.Failed(message))
                     if (session === active) {
                         mutableState.value =
                             mutableState.value.copy(
-                                message = error.message ?: "Session command failed.",
+                                message = message,
                             )
-                        connectionJob?.cancel()
+                        if (error !is WorkoutActionChangedException) connectionJob?.cancel()
                     }
                 } finally {
                     if (session === active) {
@@ -232,6 +288,15 @@ internal class ProFormSportRlConnection(
                     }
                 }
             }
+        controlJob?.invokeOnCompletion { cause ->
+            if (!result.isCompleted) {
+                result.complete(WorkoutCommandResult.Failed(
+                    if (cause is CancellationException) "The rower command was interrupted."
+                    else "The rower command did not complete.",
+                ))
+            }
+        }
+        return WorkoutCommandRequest.Accepted(requestId, result)
     }
 
     override suspend fun stopAndConfirm(): Boolean {
@@ -461,8 +526,9 @@ internal class ProFormSportRlConnection(
             }
         }
 
-        private suspend fun send(frames: List<ByteArray>) =
+        private suspend fun send(frames: List<ByteArray>, validateBeforeSend: (() -> Unit)? = null) =
             writes.withLock {
+                validateBeforeSend?.invoke()
                 val connection = requireNotNull(gatt)
                 val characteristic = requireNotNull(writer)
                 for (frame in frames) {
@@ -509,9 +575,10 @@ internal class ProFormSportRlConnection(
             messages: List<List<ByteArray>>,
             expected: SessionState,
             required: Boolean = true,
+            validateBeforeSend: (() -> Unit)? = null,
         ) {
             val before = version
-            send(messages.flatten())
+            send(messages.flatten(), validateBeforeSend)
             val confirmed =
                 withTimeoutOrNull(5_000.milliseconds) {
                     sessionUpdates.first { update ->

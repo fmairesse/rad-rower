@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            val state by rowerViewModel.rowerState.collectAsStateWithLifecycle()
+            val workoutState by rowerViewModel.workoutState.collectAsStateWithLifecycle()
             val storageError by historyViewModel.storageError.collectAsStateWithLifecycle()
             val exportEnabled by exportViewModel.exportEnabled.collectAsStateWithLifecycle()
             val summary by historyViewModel.summary.collectAsStateWithLifecycle()
@@ -128,7 +128,8 @@ class MainActivity : ComponentActivity() {
             val exportMessage by exportViewModel.exportMessage.collectAsStateWithLifecycle()
             RadRowerTheme {
                 RadRowerScreens(
-                    state = state,
+                    state = workoutState.rower,
+                    workoutState = workoutState,
                     permissionGranted = permissionGranted,
                     bluetoothEnabled = bluetoothEnabled,
                     bluetoothAvailable = rowerViewModel.bluetoothAvailable(),
@@ -139,6 +140,8 @@ class MainActivity : ComponentActivity() {
                         if (permissionGranted && bluetoothEnabled) rowerViewModel.connect()
                     },
                     onToggle = rowerViewModel::toggleSession,
+                    onPause = rowerViewModel::pauseWorkout,
+                    onResume = rowerViewModel::resumeWorkout,
                     onStop = rowerViewModel::stopSession,
                     summary = summary,
                     history = historyViewModel.history,
@@ -207,6 +210,11 @@ class MainActivity : ComponentActivity() {
     private fun refreshAvailability() {
         permissionGranted = hasBluetoothPermissions(this)
         bluetoothEnabled = permissionGranted && rowerViewModel.bluetoothEnabled()
+        rowerViewModel.updateBluetoothAvailability(
+            permissionGranted,
+            bluetoothEnabled,
+            rowerViewModel.bluetoothAvailable(),
+        )
     }
 
     private fun requestPermissions() {

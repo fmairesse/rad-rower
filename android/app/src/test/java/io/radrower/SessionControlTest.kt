@@ -7,10 +7,13 @@ import io.radrower.core.bluetooth.ProFormSportRlProtocol
 import io.radrower.core.bluetooth.RowerMetricUpdate
 import io.radrower.core.bluetooth.RowerReadings
 import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.bluetooth.WorkoutAction
 import io.radrower.core.bluetooth.commandSteps
 import io.radrower.core.bluetooth.normalizeRowerMetrics
 import io.radrower.core.bluetooth.runCommandSteps
+import io.radrower.core.bluetooth.workoutActionStillValid
 import io.radrower.ui.formatMetric
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -33,6 +36,25 @@ class SessionControlTest {
         assertEquals(SessionState.UNKNOWN, RowerUiState(
             readings = RowerReadings(sessionState = MetricReading(SessionState.UNKNOWN, 1_000)),
         ).sessionState(1_000))
+    }
+
+    @Test fun explicitWorkoutActionRequiresTheSameFreshStreamingStateAtExecution() {
+        val action = WorkoutAction.PAUSE
+        val fresh = RowerUiState(
+            connection = ConnectionState.STREAMING,
+            readings = RowerReadings(sessionState = MetricReading(SessionState.IN_PROGRESS, 1_000)),
+        )
+        assertEquals(true, workoutActionStillValid(action, fresh, 6_000))
+        assertEquals(false, workoutActionStillValid(action, fresh, 6_001))
+        assertEquals(
+            false,
+            workoutActionStillValid(
+                action,
+                fresh.copy(readings = RowerReadings(sessionState = MetricReading(SessionState.PAUSED, 1_001))),
+                1_001,
+            ),
+        )
+        assertEquals(false, workoutActionStillValid(action, fresh.copy(connection = ConnectionState.DISCONNECTED), 1_000))
     }
 
     @Test fun bluetoothNormalizationAlwaysProvidesResistanceAndPreservesTypedState() {

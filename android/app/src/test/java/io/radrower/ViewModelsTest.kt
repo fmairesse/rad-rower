@@ -1,14 +1,23 @@
 package io.radrower
 
 import io.radrower.core.bluetooth.ConnectionState
+import io.radrower.core.bluetooth.MetricReading
 import io.radrower.core.bluetooth.RowerClient
+import io.radrower.core.bluetooth.RowerReadings
 import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.bluetooth.WorkoutAction
+import io.radrower.core.bluetooth.WorkoutCommandRequest
+import io.radrower.core.bluetooth.WorkoutCommandResult
 import io.radrower.core.data.Workout
 import io.radrower.core.data.WorkoutSummary
 import io.radrower.export.ExportViewModel
 import io.radrower.history.list.HistoryListViewModel
 import io.radrower.workout.RowerViewModel
+import io.radrower.workout.WorkoutControlState
+import io.radrower.workout.completeWorkoutControl
 import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,9 +34,12 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.time.Instant
+import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ViewModelsTest {
@@ -48,8 +60,10 @@ class ViewModelsTest {
         Dispatchers.resetMain()
     }
 
-    private fun createRowerViewModel(client: FakeRower = rower) =
-        RowerViewModel { client }.also { store.put("rower", it) }
+    private fun createRowerViewModel(
+        client: FakeRower = rower,
+        now: () -> Long = { 1_000L },
+    ) = RowerViewModel(now = now) { client }.also { store.put("rower", it) }
 
     private fun createHistoryViewModel(delete: suspend (String) -> Int = { 1 }) =
         HistoryListViewModel(workouts, summary, storageError, delete, dispatcher, { _, _ -> })
@@ -230,6 +244,126 @@ class ViewModelsTest {
         assertEquals(1, rower.disconnects)
     }
 
+    @Test fun pauseRequestAndResultSurviveWorkoutStateCollectionRestart() = runTest(dispatcher) {
+        val now = 1_000L
+        val client = FakeRower()
+        val result = CompletableDeferred<WorkoutCommandResult>()
+        val requestId = UUID.randomUUID()
+        client.nextActionRequest = WorkoutCommandRequest.Accepted(requestId, result)
+        client.state.value = activeWorkout(SessionState.IN_PROGRESS, now)
+        val viewModel = createRowerViewModel(client) { now }
+        viewModel.updateBluetoothAvailability(permissionGranted = true, enabled = true, available = true)
+
+        val firstCollection = backgroundScope.launch { viewModel.workoutState.collect {} }
+        runCurrent()
+        assertTrue(viewModel.workoutState.value.canPause)
+        viewModel.pauseWorkout()
+        runCurrent()
+        assertEquals(WorkoutAction.PAUSE, viewModel.workoutState.value.control.pending)
+        assertEquals(requestId, viewModel.workoutState.value.control.requestId)
+
+        firstCollection.cancel()
+        runCurrent()
+        backgroundScope.launch { viewModel.workoutState.collect {} }
+        runCurrent()
+        assertEquals(WorkoutAction.PAUSE, viewModel.workoutState.value.control.pending)
+
+        result.complete(WorkoutCommandResult.Confirmed)
+        runCurrent()
+        assertNull(viewModel.workoutState.value.control.pending)
+        assertNull(viewModel.workoutState.value.control.error)
+        assertEquals(listOf(WorkoutAction.PAUSE), client.actions)
+    }
+
+    @Test fun rejectedAndFailedPauseRequestsRemainVisible() = runTest(dispatcher) {
+        val now = 1_000L
+        val client = FakeRower().apply {
+            state.value = activeWorkout(SessionState.IN_PROGRESS, now)
+            nextActionRequest = WorkoutCommandRequest.Rejected("The rower is disconnected.")
+        }
+        val viewModel = createRowerViewModel(client) { now }
+        viewModel.updateBluetoothAvailability(true, true, true)
+        backgroundScope.launch { viewModel.workoutState.collect {} }
+        runCurrent()
+
+        viewModel.pauseWorkout()
+        runCurrent()
+        assertEquals("The rower is disconnected.", viewModel.workoutState.value.control.error)
+        assertNull(viewModel.workoutState.value.control.pending)
+
+        val result = CompletableDeferred<WorkoutCommandResult>()
+        client.nextActionRequest = WorkoutCommandRequest.Accepted(UUID.randomUUID(), result)
+        viewModel.pauseWorkout()
+        runCurrent()
+        assertEquals(WorkoutAction.PAUSE, viewModel.workoutState.value.control.pending)
+        result.complete(WorkoutCommandResult.Failed("The rower did not confirm the state change."))
+        runCurrent()
+        assertNull(viewModel.workoutState.value.control.pending)
+        assertEquals("The rower did not confirm the state change.", viewModel.workoutState.value.control.error)
+
+    }
+
+    @Test fun repeatedPauseIsRejectedAndStaleTelemetryCannotStartACommand() = runTest(dispatcher) {
+        var now = 1_000L
+        val client = FakeRower().apply { state.value = activeWorkout(SessionState.IN_PROGRESS, now) }
+        val result = CompletableDeferred<WorkoutCommandResult>()
+        client.nextActionRequest = WorkoutCommandRequest.Accepted(UUID.randomUUID(), result)
+        val viewModel = createRowerViewModel(client) { now }
+        viewModel.updateBluetoothAvailability(true, true, true)
+        backgroundScope.launch { viewModel.workoutState.collect {} }
+        runCurrent()
+
+        viewModel.pauseWorkout()
+        runCurrent()
+        val requestId = viewModel.workoutState.value.control.requestId
+        viewModel.pauseWorkout()
+        runCurrent()
+        assertEquals(1, client.actions.size)
+        assertEquals(WorkoutAction.PAUSE, viewModel.workoutState.value.control.pending)
+        assertEquals(requestId, viewModel.workoutState.value.control.requestId)
+        assertEquals("A rower command is already in progress.", viewModel.workoutState.value.control.error)
+
+        now += 5_001L
+        result.complete(WorkoutCommandResult.Confirmed)
+        runCurrent()
+        assertNull(viewModel.workoutState.value.control.pending)
+        viewModel.pauseWorkout()
+        runCurrent()
+        assertEquals(1, client.actions.size)
+        assertEquals("The rower state changed or is unavailable. Try again.", viewModel.workoutState.value.control.error)
+    }
+
+    @Test fun anOldCommandResultCannotCompleteANewerRequest() {
+        val newerId = UUID.randomUUID()
+        val current = WorkoutControlState(pending = WorkoutAction.RESUME, requestId = newerId)
+        assertEquals(
+            current,
+            completeWorkoutControl(current, UUID.randomUUID(), WorkoutCommandResult.Confirmed),
+        )
+        assertEquals(
+            current,
+            completeWorkoutControl(current, UUID.randomUUID(), WorkoutCommandResult.Failed("old failure")),
+        )
+    }
+
+    @Test fun disconnectFailureIsDisplayedAfterTheRequestWasAccepted() = runTest(dispatcher) {
+        val now = 1_000L
+        val client = FakeRower().apply { state.value = activeWorkout(SessionState.IN_PROGRESS, now) }
+        val result = CompletableDeferred<WorkoutCommandResult>()
+        client.nextActionRequest = WorkoutCommandRequest.Accepted(UUID.randomUUID(), result)
+        val viewModel = createRowerViewModel(client) { now }
+        viewModel.updateBluetoothAvailability(true, true, true)
+        backgroundScope.launch { viewModel.workoutState.collect {} }
+        runCurrent()
+        viewModel.pauseWorkout()
+        runCurrent()
+        client.state.value = RowerUiState(connection = ConnectionState.DISCONNECTED)
+        result.complete(WorkoutCommandResult.Failed("The rower disconnected before confirmation."))
+        runCurrent()
+        assertEquals("The rower disconnected before confirmation.", viewModel.workoutState.value.control.error)
+        assertFalse(viewModel.workoutState.value.showOverlay)
+    }
+
     @Test fun clearingViewModelCancelsPendingExportWork() = runTest(dispatcher) {
         var cancelled = false
         val viewModel = createExportViewModel(enqueue = {
@@ -251,10 +385,24 @@ class ViewModelsTest {
         var connects = 0
         var disconnects = 0
         val commands = mutableListOf<Boolean>()
+        val actions = mutableListOf<WorkoutAction>()
+        var nextActionRequest: WorkoutCommandRequest =
+            WorkoutCommandRequest.Rejected("No fake workout command configured.")
         override fun bluetoothEnabled() = true
         override fun bluetoothAvailable() = true
         override fun connect() { connects++ }
         override fun disconnect() { disconnects++ }
         override fun control(stop: Boolean) { commands.add(stop) }
+        override fun requestWorkoutAction(action: WorkoutAction): WorkoutCommandRequest {
+            actions += action
+            return nextActionRequest
+        }
     }
+
+    private fun activeWorkout(session: SessionState, receivedAt: Long) =
+        RowerUiState(
+            connection = ConnectionState.STREAMING,
+            readings = RowerReadings(sessionState = MetricReading(session, receivedAt)),
+            workoutActive = true,
+        )
 }

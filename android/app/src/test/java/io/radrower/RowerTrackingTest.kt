@@ -3,6 +3,8 @@ package io.radrower
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.RowerDevice
 import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.bluetooth.WorkoutAction
+import io.radrower.core.bluetooth.WorkoutCommandRequest
 import io.radrower.workout.TrackingEnd
 import io.radrower.workout.runRowerTracking
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,6 +34,8 @@ class RowerTrackingTest {
         override fun bluetoothEnabled() = true
         override fun disconnect() = Unit
         override fun control(stop: Boolean) = Unit
+        override fun requestWorkoutAction(action: WorkoutAction) =
+            WorkoutCommandRequest.Rejected("Not supported by this fake.")
         override suspend fun stopAndConfirm() = true
     }
 
