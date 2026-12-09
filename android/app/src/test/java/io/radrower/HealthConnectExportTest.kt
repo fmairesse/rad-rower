@@ -154,6 +154,70 @@ class HealthConnectExportTest {
     }
 
     @Test
+    fun exportsFirstPowerSampleOfEachRunAfterFilteringAndSorting() {
+        val workout = workout(distanceM = null).copy(caloriesKcal = null)
+        val samples = listOf(
+            sample(0, 0, powerW = 0.0, speedKmh = 18.0, heartBeatBpm = 120),
+            sample(1, 2_000, powerW = 100.0, speedKmh = 18.0, heartBeatBpm = 120),
+            sample(2, 1_000, powerW = 100.0),
+            sample(3, 3_000, powerW = 150.0, sessionState = SessionState.PAUSED.code),
+            sample(4, 3_500, powerW = Double.NaN),
+            sample(5, 3_600, powerW = -1.0),
+            sample(6, 3_700, powerW = 150.0, id = "other"),
+            sample(7, 3_800),
+            sample(8, 3_900, powerW = 100.0),
+            sample(9, 4_000, powerW = 200.0),
+            sample(10, 4_000, powerW = 150.0),
+            sample(11, 5_000, powerW = 150.0),
+            sample(12, 6_000, powerW = 100.0),
+            sample(13, 7_000, powerW = 100.0),
+            sample(14, 8_000, powerW = 0.0),
+            sample(15, 10_001, powerW = 50.0),
+        )
+
+        val records = HealthConnectExport.records(workout, samples)
+        val power = records.filterIsInstance<PowerRecord>().single()
+
+        assertEquals(
+            listOf(0L, 1_000L, 4_000L, 6_000L, 8_000L).map(::instant),
+            power.samples.map { it.time },
+        )
+        assertEquals(listOf(0.0, 100.0, 150.0, 100.0, 0.0), power.samples.map { it.power.inWatts })
+        assertEquals("radrower:workout:power", power.metadata.clientRecordId)
+        assertEquals(2L, power.metadata.clientRecordVersion)
+        assertEquals(2, records.filterIsInstance<SpeedRecord>().single().samples.size)
+        assertEquals(2, records.filterIsInstance<HeartRateRecord>().single().samples.size)
+        assertEquals(
+            setOf(
+                "android.permission.health.WRITE_EXERCISE",
+                "android.permission.health.WRITE_POWER",
+                "android.permission.health.WRITE_SPEED",
+                "android.permission.health.WRITE_HEART_RATE",
+            ),
+            HealthConnectExport.permissionsFor(workout, samples),
+        )
+    }
+
+    @Test
+    fun handlesMissingAndSinglePowerSamples() {
+        val workout = workout(distanceM = null).copy(caloriesKcal = null)
+        val missing = listOf(
+            sample(0, 0),
+            sample(1, 1_000, powerW = Double.POSITIVE_INFINITY),
+            sample(2, 2_000, powerW = 50.0, sessionState = SessionState.PAUSED.code),
+        )
+
+        assertTrue(HealthConnectExport.records(workout, missing).none { it is PowerRecord })
+        assertTrue("android.permission.health.WRITE_POWER" !in HealthConnectExport.permissionsFor(workout, missing))
+
+        val single = missing + sample(3, 3_000, powerW = 0.0)
+        val power = HealthConnectExport.records(workout, single).filterIsInstance<PowerRecord>().single()
+        assertEquals(instant(3_000), power.samples.single().time)
+        assertEquals(0.0, power.samples.single().power.inWatts, 0.0)
+        assertTrue("android.permission.health.WRITE_POWER" in HealthConnectExport.permissionsFor(workout, single))
+    }
+
+    @Test
     fun exportsOnlyFiniteNonnegativeSpeedSamplesDuringThisWorkoutWhileActive() {
         val workout = workout(distanceM = null).copy(caloriesKcal = null)
         val samples = listOf(

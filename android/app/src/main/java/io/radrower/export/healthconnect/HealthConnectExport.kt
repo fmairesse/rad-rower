@@ -43,6 +43,7 @@ internal object HealthConnectExport {
     // Bumped when the distance record layout changes so that re-exports overwrite older records.
     private const val DISTANCE_RECORD_VERSION = 11L
     private const val EXERCISE_RECORD_VERSION = 4L
+    private const val POWER_RECORD_VERSION = 2L
 
     fun isEligible(workout: Workout): Boolean =
         workout.status == "completed" &&
@@ -135,8 +136,14 @@ internal object HealthConnectExport {
                 metadata = metadata("radrower:${workout.id}:active-calories"),
             )
         }
-        val powerSamples = activeMetricSamples(workout, samples) { it.powerW }.map { (timestamp, powerW) ->
-            PowerRecord.Sample(timestamp, powerW.watts)
+        var previousPower: Double? = null
+        val powerSamples = activeMetricSamples(workout, samples) { it.powerW }.mapNotNull { (timestamp, powerW) ->
+            if (powerW == previousPower) {
+                null
+            } else {
+                previousPower = powerW
+                PowerRecord.Sample(timestamp, powerW.watts)
+            }
         }
         if (powerSamples.isNotEmpty()) {
             records += PowerRecord(
@@ -145,7 +152,7 @@ internal object HealthConnectExport {
                 endTime = end,
                 endZoneOffset = endOffset,
                 samples = powerSamples,
-                metadata = metadata("radrower:${workout.id}:power"),
+                metadata = metadata("radrower:${workout.id}:power", clientRecordVersion = POWER_RECORD_VERSION),
             )
         }
         val heartRateSamples = heartRateSamples(workout, samples).map { (timestamp, bpm) ->
