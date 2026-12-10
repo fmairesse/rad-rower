@@ -116,6 +116,35 @@ class ViewModelsTest {
         assertEquals(0, rower.disconnects)
     }
 
+    @Test fun graphStateIsCollectedBeforeWorkoutScreenSubscribes() = runTest(dispatcher) {
+        val viewModel = createRowerViewModel(now = { testScheduler.currentTime })
+        fun publish(count: Double, cadence: Double, power: Double) {
+            val now = testScheduler.currentTime
+            rower.state.value = RowerUiState(
+                connection = ConnectionState.STREAMING,
+                workoutActive = true,
+                readings = RowerReadings(
+                    sessionState = MetricReading(SessionState.IN_PROGRESS, now),
+                    strokesCount = MetricReading(count, now),
+                    cadenceSpm = MetricReading(cadence, now),
+                    powerW = MetricReading(power, now),
+                ),
+            )
+        }
+        publish(0.0, 20.0, 100.0)
+        runCurrent()
+        publish(1.0, 20.0, 100.0)
+        runCurrent()
+        publish(2.0, 40.0, 300.0)
+        runCurrent()
+
+        backgroundScope.launch { viewModel.workoutState.collect {} }
+        runCurrent()
+        val value = requireNotNull(viewModel.workoutState.value.regularityGraph.value)
+        assertEquals(2f / 3f, value.x, 0.0001f)
+        assertEquals(1f, value.y, 0.0001f)
+    }
+
     @Test fun exposesWorkoutReadErrors() = runTest(dispatcher) {
         val viewModel = HistoryListViewModel(
             workoutsSource = flow { throw IllegalStateException("disk error") },

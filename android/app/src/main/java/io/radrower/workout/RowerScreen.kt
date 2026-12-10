@@ -5,7 +5,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -19,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.AndroidUiModes
 import androidx.compose.ui.tooling.preview.Preview
@@ -43,6 +46,7 @@ internal fun RowerScreen(
 ) {
     val state = screenState.rower
     val sessionState = screenState.sessionState
+    val regularityGraphState = screenState.regularityGraph
     val connected = screenState.connected
     val ready = screenState.ready
     val showOverlay = screenState.showOverlay
@@ -103,17 +107,25 @@ internal fun RowerScreen(
     Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             val dashboardInteraction = remember { MutableInteractionSource() }
-            RowerMetrics(
-                state = state,
-                now = screenState.now,
-                modifier =
-                    Modifier.fillMaxSize().testTag("dashboardGrid").clickable(
-                        interactionSource = dashboardInteraction,
-                        indication = null,
-                        enabled = canPause,
-                        onClick = onPause,
-                    ),
-            )
+            Column(modifier = Modifier.fillMaxSize()) {
+                RowerMetrics(
+                    state = state,
+                    now = screenState.now,
+                    modifier =
+                        Modifier.fillMaxWidth().testTag("dashboardGrid").clickable(
+                            interactionSource = dashboardInteraction,
+                            indication = null,
+                            enabled = canPause,
+                            onClick = onPause,
+                        ),
+                )
+                RegularityGraph(
+                    value = regularityGraphState.value,
+                    labelX = "+50% spm",
+                    labelY = "+50% W",
+                    modifier = Modifier.weight(1f).fillMaxWidth().testTag("regularityGraph"),
+                )
+            }
             if (showOverlay) {
                 PauseOverlay(
                     state = state,
@@ -154,6 +166,7 @@ private fun RowerScreenPreview(
     permissionGranted: Boolean = true,
     bluetoothEnabled: Boolean = true,
     bluetoothAvailable: Boolean = true,
+    regularityGraph: RegularityGraphState = RegularityGraphState(),
     state: (Long) -> RowerUiState,
 ) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -169,6 +182,7 @@ private fun RowerScreenPreview(
                 state(now),
                 BluetoothAvailability(permissionGranted, bluetoothEnabled, bluetoothAvailable),
                 now,
+                regularityGraph = regularityGraph,
             ),
             onPermission = {},
             onEnableBluetooth = {},
@@ -246,9 +260,10 @@ private fun RowerIdlePreview() {
 
 @Preview(name = "In progress - light", group = "Session", uiMode = AndroidUiModes.UI_MODE_NIGHT_UNDEFINED)
 @Preview(name = "In progress - dark", group = "Session", uiMode = AndroidUiModes.UI_MODE_NIGHT_YES)
+@Preview(name = "In progress - compact", group = "Session", widthDp = 360, heightDp = 640)
 @Composable
 private fun RowerInProgressPreview() {
-    RowerScreenPreview { now ->
+    RowerScreenPreview(regularityGraph = RegularityGraphState(Offset(0.35f, -0.5f))) { now ->
         previewSession(now, SessionState.IN_PROGRESS).copy(
             readings =
                 RowerReadings(
@@ -270,6 +285,12 @@ private fun RowerInProgressPreview() {
                 ),
         )
     }
+}
+
+@Preview(name = "Regularity graph without data", group = "Metrics")
+@Composable
+private fun RowerGraphWithoutDataPreview() {
+    RowerScreenPreview { now -> previewSession(now, SessionState.IN_PROGRESS) }
 }
 
 @Preview(name = "Paused - light", group = "Session", uiMode = AndroidUiModes.UI_MODE_NIGHT_UNDEFINED)
@@ -307,7 +328,7 @@ private fun RowerCommandErrorPreview() {
     }
 }
 
-@Preview(name = "Metric availability", group = "Metrics", widthDp = 400, heightDp = 1600)
+@Preview(name = "Metric availability", group = "Metrics")
 @Composable
 private fun RowerMetricAvailabilityPreview() {
     RowerScreenPreview { now ->
