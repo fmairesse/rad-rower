@@ -107,17 +107,19 @@ internal fun RowerScreen(
     Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             val dashboardInteraction = remember { MutableInteractionSource() }
+            Box(
+                Modifier.matchParentSize().clickable(
+                    interactionSource = dashboardInteraction,
+                    indication = null,
+                    enabled = canPause,
+                    onClick = onPause,
+                ),
+            )
             Column(modifier = Modifier.fillMaxSize()) {
                 RowerMetrics(
                     state = state,
                     now = screenState.now,
-                    modifier =
-                        Modifier.fillMaxWidth().testTag("dashboardGrid").clickable(
-                            interactionSource = dashboardInteraction,
-                            indication = null,
-                            enabled = canPause,
-                            onClick = onPause,
-                        ),
+                    modifier = Modifier.fillMaxWidth().testTag("dashboardGrid"),
                 )
                 RegularityGraph(
                     value = regularityGraphState.value,

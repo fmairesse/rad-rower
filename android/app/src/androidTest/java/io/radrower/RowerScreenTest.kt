@@ -99,9 +99,10 @@ class RowerScreenTest {
         compose.onAllNodesWithText("Session").assertCountEquals(0)
         compose.onNodeWithText("300").assertIsDisplayed()
         compose.onNodeWithText("W").assertIsDisplayed()
-        compose.onNodeWithTag("dashboardGrid").performTouchInput { click(center) }
+        compose.onNodeWithTag("regularityGraph").performTouchInput { click(center) }
         compose.onNodeWithText("Restart").assertIsNotEnabled()
         compose.onNodeWithText("Stop").assertIsNotEnabled()
+        compose.onNodeWithTag("pauseOverlay").performTouchInput { click(center) }
         compose.runOnIdle {
             assertEquals(1, toggles)
             state = state.copy(
@@ -174,6 +175,7 @@ class RowerScreenTest {
     }
 
     @Test fun connectionLossWithoutAnActiveWorkoutDoesNotShowPauseOverlay() {
+        var pauses = 0
         compose.setContent {
             RowerScreen(
                 RowerUiState(
@@ -186,12 +188,15 @@ class RowerScreenTest {
                 onPermission = {},
                 onEnableBluetooth = {},
                 onRetry = {},
-                onToggle = {},
+                onToggle = { pauses++ },
                 onStop = {},
             )
         }
         compose.onNodeWithTag("pauseOverlay").assertDoesNotExist()
         compose.onNodeWithText("Connection lost.").assertIsDisplayed()
+        compose.onNodeWithTag("dashboardGrid").performTouchInput { click(center) }
+        compose.onNodeWithTag("regularityGraph").performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(0, pauses) }
     }
 
     @Test fun unknownStateKeepsStopAvailableWithoutEnablingRestart() {
