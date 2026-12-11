@@ -14,12 +14,14 @@ import io.radrower.history.list.HistoryReadState
 import io.radrower.home.HomeScreen
 import io.radrower.navigation.RadRowerScreens as AppRadRowerScreens
 import io.radrower.workout.BluetoothAvailability
+import io.radrower.workout.StrokesGraphState
 import io.radrower.workout.WorkoutControlState
 import io.radrower.workout.workoutScreenState
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -47,6 +49,7 @@ import java.util.Date
 import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 
 class HistoryListScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -135,6 +138,7 @@ class HistoryListScreenTest {
                     WorkoutControlState()
                 },
             ),
+            strokesGraphState = remember { flowOf(StrokesGraphState(12f)) },
             permissionGranted = permissionGranted,
             bluetoothEnabled = bluetoothEnabled,
             bluetoothAvailable = bluetoothAvailable,

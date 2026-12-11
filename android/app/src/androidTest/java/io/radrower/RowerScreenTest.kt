@@ -7,6 +7,7 @@ import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.bluetooth.WorkoutAction
 import io.radrower.workout.BluetoothAvailability
+import io.radrower.workout.StrokesGraphState
 import io.radrower.workout.WorkoutControlState
 import io.radrower.workout.workoutScreenState
 import io.radrower.workout.RowerScreen as WorkoutRowerScreen
@@ -24,7 +25,9 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -34,9 +37,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.abs
 
 class RowerScreenTest {
     @get:Rule val compose = createComposeRule()
+    private val strokesGraphState = MutableStateFlow(StrokesGraphState(12f))
 
     private fun sessionReadings(code: Int, receivedAt: Long) =
         RowerReadings(sessionState = MetricReading(SessionState.fromCode(code), receivedAt))
@@ -238,6 +244,7 @@ class RowerScreenTest {
         compose.setContent {
             WorkoutRowerScreen(
                 screenState = screenState,
+                strokesGraphState = strokesGraphState,
                 onPermission = {},
                 onEnableBluetooth = {},
                 onRetry = {},
@@ -266,6 +273,7 @@ class RowerScreenTest {
         compose.setContent {
             WorkoutRowerScreen(
                 screenState = screenState,
+                strokesGraphState = strokesGraphState,
                 onPermission = {},
                 onEnableBluetooth = {},
                 onRetry = {},
@@ -342,6 +350,7 @@ class RowerScreenTest {
                     WorkoutControlState()
                 },
             ),
+            strokesGraphState = strokesGraphState,
             onPermission = onPermission,
             onEnableBluetooth = onEnableBluetooth,
             onRetry = onRetry,
@@ -349,6 +358,92 @@ class RowerScreenTest {
             onResume = onToggle,
             onStop = onStop,
         )
+    }
+
+    @Test fun graphSwitcherChangesGraphsWithoutPausing() {
+        var pauses = 0
+        val now = SystemClock.elapsedRealtime()
+        val screenState = workoutScreenState(
+            RowerUiState(
+                connection = ConnectionState.STREAMING,
+                readings = sessionReadings(2, now),
+                workoutActive = true,
+            ),
+            BluetoothAvailability(permissionGranted = true, enabled = true, available = true),
+            now,
+        )
+        compose.setContent {
+            WorkoutRowerScreen(
+                screenState = screenState,
+                strokesGraphState = strokesGraphState,
+                onPermission = {},
+                onEnableBluetooth = {},
+                onRetry = {},
+                onPause = { pauses++ },
+                onResume = {},
+                onStop = {},
+            )
+        }
+
+        compose.onNodeWithTag("regularityGraph").assertIsDisplayed()
+        compose.onNodeWithTag("strokesGraph").assertDoesNotExist()
+        val graphBounds = compose.onNodeWithTag("regularityGraph").fetchSemanticsNode().boundsInRoot
+        val buttonBounds = compose.onNodeWithTag("switchGraph").fetchSemanticsNode().boundsInRoot
+        assertTrue(abs(graphBounds.top - buttonBounds.top) < 1f)
+        assertTrue(abs(graphBounds.right - buttonBounds.right) < 1f)
+        with(compose.density) {
+            assertTrue(buttonBounds.width >= 56.dp.toPx() - 0.5f)
+            assertTrue(buttonBounds.height >= 56.dp.toPx() - 0.5f)
+        }
+        compose.runOnIdle { assertEquals(0, strokesGraphState.subscriptionCount.value) }
+        compose.onNodeWithContentDescription("Show stroke graph").assertIsDisplayed()
+        compose.onNodeWithTag("switchGraph").performTouchInput { click(center) }
+        compose.onNodeWithTag("strokesGraph").assertIsDisplayed()
+        compose.onNodeWithTag("regularityGraph").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(0, pauses)
+            assertEquals(1, strokesGraphState.subscriptionCount.value)
+        }
+        compose.onNodeWithTag("strokesGraph").performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(1, pauses) }
+        compose.onNodeWithContentDescription("Show regularity graph").assertIsDisplayed()
+        compose.onNodeWithTag("switchGraph").performTouchInput { click(center) }
+        compose.onNodeWithTag("regularityGraph").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(1, pauses)
+            assertEquals(0, strokesGraphState.subscriptionCount.value)
+        }
+    }
+
+    @Test fun selectedGraphSurvivesStateRestoration() {
+        val now = SystemClock.elapsedRealtime()
+        val screenState = workoutScreenState(
+            RowerUiState(
+                connection = ConnectionState.STREAMING,
+                readings = sessionReadings(2, now),
+                workoutActive = true,
+            ),
+            BluetoothAvailability(permissionGranted = true, enabled = true, available = true),
+            now,
+        )
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            WorkoutRowerScreen(
+                screenState = screenState,
+                strokesGraphState = strokesGraphState,
+                onPermission = {},
+                onEnableBluetooth = {},
+                onRetry = {},
+                onPause = {},
+                onResume = {},
+                onStop = {},
+            )
+        }
+        compose.onNodeWithContentDescription("Show stroke graph").performClick()
+        compose.onNodeWithTag("strokesGraph").assertIsDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("strokesGraph").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Show regularity graph").assertIsDisplayed()
     }
 
     @Test fun displaysSelectedMetricsAndTheirAvailability() {

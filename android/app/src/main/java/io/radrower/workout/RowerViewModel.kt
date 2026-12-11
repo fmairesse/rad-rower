@@ -103,6 +103,9 @@ internal class RowerViewModel(
     private val availability = MutableStateFlow(BluetoothAvailability())
     private val control = MutableStateFlow(WorkoutControlState())
     private val regularityGraph = RegularityGraphViewModel(rowerState, viewModelScope, now)
+    val strokesGraphState by lazy {
+        StrokesGraphViewModel(rowerState, viewModelScope, now, STROKES_GRAPH_TIME_AXIS_SECONDS).state
+    }
     private val ticks =
         flow {
             while (true) {

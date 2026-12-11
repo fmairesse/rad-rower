@@ -20,9 +20,11 @@ import io.radrower.history.list.HistoryReadState
 import io.radrower.history.list.HistoryListScreen
 import io.radrower.home.HomeScreen
 import io.radrower.workout.RowerScreen
+import io.radrower.workout.StrokesGraphState
 import io.radrower.workout.WorkoutScreenState
 import io.radrower.home.canAutomaticallyStartWorkout
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 private enum class RadRowerScreen { HOME, WORKOUT, HISTORY }
@@ -41,6 +43,7 @@ internal fun canOpenWorkout(state: RowerUiState, now: Long, starting: Boolean): 
 internal fun RadRowerScreens(
     state: RowerUiState,
     workoutState: WorkoutScreenState,
+    strokesGraphState: Flow<StrokesGraphState>,
     permissionGranted: Boolean,
     bluetoothEnabled: Boolean,
     bluetoothAvailable: Boolean,
@@ -221,6 +224,7 @@ internal fun RadRowerScreens(
         }
         RadRowerScreen.WORKOUT -> RowerScreen(
             workoutState,
+            strokesGraphState,
             onPermission, onEnableBluetooth, onRetry, onPause, onResume,
             onStop = {
                 if (state.workoutActive) {

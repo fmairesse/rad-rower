@@ -17,9 +17,11 @@ with Python/Bleak are the protocol reference for the Android and web clients.
   results from the tracking service and BLE confirmation from session telemetry.
   It survives screen recreation/navigation while those owners remain alive, but
   is not restored after process death.
-- Android displays the regularity graph below the workout metrics. Its state is
-  calculated from observed stroke-counter increases in a ten-second in-memory
-  window; the conflated rower state can omit intermediate strokes.
+- Android displays a selectable graph below the workout metrics. Regularity is
+  the default; its state uses observed stroke-counter increases in a ten-second
+  in-memory window. The strokes graph starts collecting on first selection and
+  shows a scrolling power history and the rower's average power. The conflated
+  rower state can omit intermediate updates.
 - The web client is a static PWA with Web Bluetooth, local workout storage, and
   optional exports. Its real BLE connection still needs a hardware trial.
 - The current Android history aggregate tests need to be run on an authorized,

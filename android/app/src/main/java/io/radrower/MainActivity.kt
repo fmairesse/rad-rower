@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
                 RadRowerScreens(
                     state = workoutState.rower,
                     workoutState = workoutState,
+                    strokesGraphState = rowerViewModel.strokesGraphState,
                     permissionGranted = permissionGranted,
                     bluetoothEnabled = bluetoothEnabled,
                     bluetoothAvailable = rowerViewModel.bluetoothAvailable(),

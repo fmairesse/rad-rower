@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -20,11 +25,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.AndroidUiModes
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.radrower.R
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.MetricReading
 import io.radrower.core.bluetooth.RowerReadings
@@ -32,11 +42,14 @@ import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.ui.theme.RadRowerTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun RowerScreen(
     screenState: WorkoutScreenState,
+    strokesGraphState: Flow<StrokesGraphState>,
     onPermission: () -> Unit,
     onEnableBluetooth: () -> Unit,
     onRetry: () -> Unit,
@@ -56,6 +69,7 @@ internal fun RowerScreen(
     val bluetoothEnabled = screenState.availability.enabled
     val bluetoothAvailable = screenState.availability.available
     var confirmingStop by rememberSaveable { mutableStateOf(false) }
+    var showStrokesGraph by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(showOverlay) {
         if (!showOverlay) confirmingStop = false
     }
@@ -115,17 +129,19 @@ internal fun RowerScreen(
                     onClick = onPause,
                 ),
             )
-            Column(modifier = Modifier.fillMaxSize()) {
+
+                        Column(modifier = Modifier.fillMaxSize()) {
                 RowerMetrics(
                     state = state,
                     now = screenState.now,
                     modifier = Modifier.fillMaxWidth().testTag("dashboardGrid"),
                 )
-                RegularityGraph(
-                    value = regularityGraphState.value,
-                    labelX = "+50% spm",
-                    labelY = "+50% W",
-                    modifier = Modifier.weight(1f).fillMaxWidth().testTag("regularityGraph"),
+                WorkoutGraphs(
+                    regularityGraphState = regularityGraphState,
+                    strokesGraphState = strokesGraphState,
+                    showStrokesGraph = showStrokesGraph,
+                    onSwitchGraph = { showStrokesGraph = !showStrokesGraph },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             }
             if (showOverlay) {
@@ -149,6 +165,50 @@ internal fun RowerScreen(
                     onStop = onStop,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun WorkoutGraphs(
+    regularityGraphState: RegularityGraphState,
+    strokesGraphState: Flow<StrokesGraphState>,
+    showStrokesGraph: Boolean,
+    onSwitchGraph: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier) {
+        if (showStrokesGraph) {
+            val state by strokesGraphState.collectAsStateWithLifecycle(initialValue = null)
+            if (state == null) {
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            } else {
+                StrokesGraph(
+                    timeAxisSeconds = STROKES_GRAPH_TIME_AXIS_SECONDS,
+                    initialMaxPowerWatts = STROKES_GRAPH_INITIAL_MAX_POWER_WATTS,
+                    state = requireNotNull(state),
+                    modifier = Modifier.matchParentSize().testTag("strokesGraph"),
+                )
+            }
+        } else {
+            RegularityGraph(
+                value = regularityGraphState.value,
+                labelX = "+50% spm",
+                labelY = "+50% W",
+                modifier = Modifier.matchParentSize().testTag("regularityGraph"),
+            )
+        }
+        FilledTonalIconButton(
+            onClick = onSwitchGraph,
+            shape = CircleShape,
+            modifier = Modifier.align(Alignment.TopEnd).size(56.dp).testTag("switchGraph"),
+        ) {
+            Icon(
+                painter = painterResource(
+                    if (showStrokesGraph) R.drawable.ic_regularity_graph else R.drawable.ic_strokes_graph,
+                ),
+                contentDescription = if (showStrokesGraph) "Show regularity graph" else "Show stroke graph",
+            )
         }
     }
 }
@@ -186,12 +246,31 @@ private fun RowerScreenPreview(
                 now,
                 regularityGraph = regularityGraph,
             ),
+            strokesGraphState = remember { flowOf(StrokesGraphState(STROKES_GRAPH_TIME_AXIS_SECONDS)) },
             onPermission = {},
             onEnableBluetooth = {},
             onRetry = {},
             onPause = {},
             onResume = {},
             onStop = {},
+        )
+    }
+
+}
+
+@Preview(name = "Stroke graph selector")
+@Composable
+private fun WorkoutStrokesGraphPreview() {
+    val state = remember {
+        flowOf(StrokesGraphState(STROKES_GRAPH_TIME_AXIS_SECONDS).apply { updateAveragePower(200f) })
+    }
+    RadRowerTheme {
+        WorkoutGraphs(
+            regularityGraphState = RegularityGraphState(),
+            strokesGraphState = state,
+            showStrokesGraph = true,
+            onSwitchGraph = {},
+            modifier = Modifier.size(width = 320.dp, height = 180.dp),
         )
     }
 }

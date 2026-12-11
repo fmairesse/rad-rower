@@ -14,6 +14,7 @@ import io.radrower.core.data.WorkoutSummary
 import io.radrower.export.ExportViewModel
 import io.radrower.history.list.HistoryListViewModel
 import io.radrower.workout.RowerViewModel
+import io.radrower.workout.StrokesGraphState
 import io.radrower.workout.WorkoutControlState
 import io.radrower.workout.completeWorkoutControl
 import androidx.lifecycle.ViewModelStore
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -143,6 +145,56 @@ class ViewModelsTest {
         val value = requireNotNull(viewModel.workoutState.value.regularityGraph.value)
         assertEquals(2f / 3f, value.x, 0.0001f)
         assertEquals(1f, value.y, 0.0001f)
+    }
+
+    @Test fun strokesGraphStartsOnItsOwnFirstSubscriptionAndFollowsTheParentLifecycle() = runTest(dispatcher) {
+        val viewModel = createRowerViewModel(now = { testScheduler.currentTime })
+        fun publish(power: Double, average: Double) {
+            val now = testScheduler.currentTime
+            rower.state.value = RowerUiState(
+                connection = ConnectionState.STREAMING,
+                workoutActive = true,
+                readings = RowerReadings(
+                    sessionState = MetricReading(SessionState.IN_PROGRESS, now),
+                    powerW = MetricReading(power, now),
+                    averageWatts = MetricReading(average, now),
+                ),
+            )
+        }
+
+        publish(100.0, 80.0)
+        backgroundScope.launch { viewModel.workoutState.collect {} }
+        runCurrent()
+        val existingCollectors = rower.state.subscriptionCount.value
+        assertTrue(existingCollectors > 0)
+        val graphFlow = viewModel.strokesGraphState
+        runCurrent()
+        assertEquals(existingCollectors, rower.state.subscriptionCount.value)
+
+        var graph: StrokesGraphState? = null
+        val subscription = backgroundScope.launch { graphFlow.collect { graph = it } }
+        runCurrent()
+        assertEquals(existingCollectors + 1, rower.state.subscriptionCount.value)
+        assertEquals(listOf(100f), requireNotNull(graph).strokes.map { it.powerWatts })
+        assertEquals(80f, requireNotNull(graph).averagePowerWatts)
+
+        subscription.cancel()
+        runCurrent()
+        advanceTimeBy(100)
+        publish(200.0, 120.0)
+        runCurrent()
+        assertEquals(existingCollectors + 1, rower.state.subscriptionCount.value)
+        assertEquals(listOf(100f, 200f), requireNotNull(graph).strokes.map { it.powerWatts })
+        assertEquals(120f, requireNotNull(graph).averagePowerWatts)
+
+        val sameState = graph
+        backgroundScope.launch { graphFlow.collect { graph = it } }
+        runCurrent()
+        assertTrue(sameState === graph)
+        assertEquals(existingCollectors + 1, rower.state.subscriptionCount.value)
+        store.clear()
+        runCurrent()
+        assertEquals(0, rower.state.subscriptionCount.value)
     }
 
     @Test fun exposesWorkoutReadErrors() = runTest(dispatcher) {
