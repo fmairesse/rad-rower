@@ -40,7 +40,6 @@ class HealthConnectExportTest {
         id = "workout-id",
         startedAt = Instant.ofEpochMilli(1_700_000_000_000),
         endedAt = endedAt,
-        lastSampleAt = endedAt ?: Instant.ofEpochMilli(1_700_000_000_000),
         status = status,
         partial = partial,
         distanceM = distanceM,

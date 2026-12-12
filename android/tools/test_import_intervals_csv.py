@@ -115,7 +115,6 @@ class ImportIntervalsCsvTest(unittest.TestCase):
         )
         for workout in [winter, summer, transition]:
             self.assertEqual(workout["endedAtEpochMs"] - workout["startedAtEpochMs"], 300000)
-            self.assertEqual(workout["lastSampleAtEpochMs"], workout["endedAtEpochMs"])
 
     def test_generated_database_and_nullable_metrics(self):
         self.write_csv(rows=[self.row, self.row | {"id": "missing", "Avg HR": "", "Avg Power": ""}])
@@ -123,19 +122,20 @@ class ImportIntervalsCsvTest(unittest.TestCase):
         self.assertEqual(workouts, importer.read_workouts(self.csv))
         importer.generate_database(workouts, self.output)
         schema = json.loads(importer.SCHEMA.read_text())["database"]
-        self.assertEqual(importer.inspect_database(self.output), (1, schema["identityHash"], 2))
+        self.assertEqual(importer.inspect_database(self.output), (2, schema["identityHash"], 2))
         with closing(sqlite3.connect(self.output)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM samples").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM segments").fetchone()[0], 0)
             columns = {row[1] for row in db.execute("PRAGMA table_info(workouts)")}
             self.assertTrue({"startedOffsetS", "endedOffsetS", "lastSampleOffsetS"}.isdisjoint(columns))
+            self.assertTrue({"cadenceTotalSpm", "cadenceSampleCount"}.isdisjoint(columns))
+            self.assertNotIn("lastSampleAtEpochMs", columns)
             db.row_factory = sqlite3.Row
             row = db.execute("SELECT * FROM workouts WHERE id=?", (workouts[0]["id"],)).fetchone()
             self.assertEqual((row["status"], row["partial"], row["exported"]), ("completed", 0, 1))
-            self.assertEqual(row["activeMs"], 300000)
+            self.assertNotIn("activeMs", columns)
             self.assertEqual(row["averagePaceSPer500M"], 150)
             self.assertEqual(row["averageSpeedKmh"], 12)
-            self.assertIsNone(row["rowerAveragePaceSPer500M"])
             self.assertIsNone(row["averageCadenceSpm"])
             self.assertEqual(db.execute("SELECT COUNT(averageHeartRateBpm) FROM workouts").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(averagePowerW) FROM workouts").fetchone()[0], 1)

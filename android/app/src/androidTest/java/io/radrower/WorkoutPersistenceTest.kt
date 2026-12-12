@@ -100,7 +100,6 @@ class WorkoutPersistenceTest {
         val base = Workout(
             id = "completed",
             startedAt = instant(200),
-            lastSampleAt = instant(200),
             status = "completed",
             partial = false,
             distanceM = 999.5,
@@ -143,7 +142,6 @@ class WorkoutPersistenceTest {
             val workout = Workout(
                 id = "one",
                 startedAt = instant(100),
-                lastSampleAt = instant(100),
                 status = "recording",
                 partial = false,
                 distanceM = 500.0,
@@ -181,7 +179,7 @@ class WorkoutPersistenceTest {
             "sessionState" to 3, "distanceM" to 100, "caloriesKcal" to 10,
             "averageHeartRateBpm" to 0,
         )
-        recorder.recordMetrics("powerW" to null)
+        recorder.recordMetrics("powerW" to null, "averagePace" to null)
         recorder.recordMetrics("sessionState" to 2, "elapsedS" to 60)
         recorder.recordMetrics("sessionState" to 4, "distanceM" to 0, "caloriesKcal" to 0)
         recorder.recordMetrics("sessionState" to 1)
@@ -192,7 +190,7 @@ class WorkoutPersistenceTest {
         assertEquals(10.0, workout.caloriesKcal!!, 0.0)
         assertEquals(24.0, workout.averageCadenceSpm!!, 0.0)
         assertEquals(110.0, workout.averagePowerW!!, 0.0)
-        assertEquals(145.0, workout.rowerAveragePaceSPer500M!!, 0.0)
+        assertEquals(145.0, workout.averagePaceSPer500M!!, 0.0)
         assertEquals(800.0, workout.caloriesPerHour!!, 0.0)
         assertEquals(121, workout.averageHeartRateBpm)
         val samples = dao.samples(workout.id)
@@ -218,13 +216,33 @@ class WorkoutPersistenceTest {
         assertEquals(segments, database.workouts().segments(workout.id))
     }
 
+    @Test fun cadenceAverageIgnoresInvalidReadingsAndResetsForNextWorkout() = runBlocking {
+        val dao = database.workouts()
+        val recorder = WorkoutRecorder(dao, scope)
+        recorder.recordMetrics("sessionState" to 1)
+        recorder.recordMetrics("sessionState" to 2, "cadenceSpm" to 10)
+        recorder.recordMetrics("cadenceSpm" to 20)
+        recorder.recordMetrics("cadenceSpm" to 0)
+        recorder.recordMetrics("sessionState" to 3, "cadenceSpm" to 100)
+        recorder.recordMetrics("sessionState" to 2, "cadenceSpm" to 30)
+        recorder.recordMetrics("sessionState" to 4, "elapsedS" to 60)
+        waitUntil { dao.workouts().singleOrNull()?.status == "completed" }
+        val first = dao.workouts().single()
+        assertEquals(20.0, first.averageCadenceSpm!!, 0.0)
+
+        recorder.recordMetrics("sessionState" to 2, "cadenceSpm" to 40)
+        recorder.recordMetrics("sessionState" to 4, "elapsedS" to 60)
+        waitUntil { dao.workouts().size == 2 && dao.workouts().all { it.status == "completed" } }
+        val second = dao.workouts().single { it.id != first.id }
+        assertEquals(40.0, second.averageCadenceSpm!!, 0.0)
+    }
+
     @Test fun exportsOnlyPendingEligibleWorkoutsAndMarksOnlyAfterSuccess() = runBlocking {
         val dao = database.workouts()
         val completed = Workout(
             id = "pending",
             startedAt = instant(100),
             endedAt = instant(200),
-            lastSampleAt = instant(200),
             status = "completed", partial = false,
         )
         dao.upsertWorkout(completed)
@@ -256,7 +274,6 @@ class WorkoutPersistenceTest {
         val active = Workout(
             id = "active",
             startedAt = instant(100),
-            lastSampleAt = instant(100),
             partial = false,
         )
         val completed = active.copy(id = "completed", status = "completed")
@@ -282,7 +299,6 @@ class WorkoutPersistenceTest {
                 id = "pending",
                 startedAt = instant(100),
                 endedAt = instant(200),
-                lastSampleAt = instant(200),
                 status = "completed", partial = false,
             ),
         )
@@ -315,7 +331,6 @@ class WorkoutPersistenceTest {
                 id = "pending",
                 startedAt = instant(100),
                 endedAt = instant(200),
-                lastSampleAt = instant(200),
                 status = "completed", partial = false,
             )
             dao.upsertWorkout(workout)
@@ -338,7 +353,7 @@ class WorkoutPersistenceTest {
         val dao = database.workouts()
         var now = 1_000L
         val scheduled = kotlinx.coroutines.CompletableDeferred<Workout>()
-        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now }) {
+        val recorder = WorkoutRecorder(dao, scope, clock = { now }) {
             assertEquals("completed", dao.workout(it.id)!!.status)
             scheduled.complete(it)
         }
@@ -358,7 +373,7 @@ class WorkoutPersistenceTest {
         var scheduled = false
         var now = 1_000L
         val recorder = WorkoutRecorder(
-            dao, scope, clock = { now }, monotonicClock = { now },
+            dao, scope, clock = { now },
             onShortWorkout = { discarded.complete(Unit) },
             onCompleted = { scheduled = true },
         )
@@ -386,7 +401,7 @@ class WorkoutPersistenceTest {
         var discarded = false
         var now = 1_000L
         val recorder = WorkoutRecorder(
-            dao, scope, clock = { now }, monotonicClock = { now },
+            dao, scope, clock = { now },
             onShortWorkout = { discarded = true },
             onCompleted = { saved.send(it) },
         )
@@ -416,7 +431,7 @@ class WorkoutPersistenceTest {
         var scheduled = false
         var now = 1_000L
         val recorder = WorkoutRecorder(
-            dao, scope, clock = { now }, monotonicClock = { now },
+            dao, scope, clock = { now },
             onShortWorkout = { discarded = true },
             onCompleted = { scheduled = true },
         )
@@ -441,7 +456,7 @@ class WorkoutPersistenceTest {
     @Test fun schedulingFailureDoesNotLoseCompletedWorkout() = runBlocking {
         val dao = database.workouts()
         var now = 1_000L
-        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now }) {
+        val recorder = WorkoutRecorder(dao, scope, clock = { now }) {
             error("scheduler unavailable")
         }
         recorder.recordMetrics("sessionState" to 1)
@@ -455,7 +470,7 @@ class WorkoutPersistenceTest {
         assertEquals(1, dao.pendingExports().size)
     }
 
-    @Test fun calculatesAverageSpeedAndPaceFromRowerElapsedTime() = runBlocking {
+    @Test fun calculatesAverageSpeedFromRowerElapsedTime() = runBlocking {
         val dao = database.workouts()
         val recorder = WorkoutRecorder(dao, scope)
         recorder.recordMetrics("sessionState" to 1)
@@ -474,14 +489,14 @@ class WorkoutPersistenceTest {
         assertEquals(120.0, workout.elapsedS!!, 0.0)
         assertEquals(500.0, workout.distanceM!!, 0.0)
         assertEquals(15.0, workout.averageSpeedKmh!!, 0.0)
-        assertEquals(120.0, workout.averagePaceSPer500M!!, 0.0)
+        assertNull(workout.averagePaceSPer500M)
     }
 
-    @Test fun omitsAveragesWhenRecordingStartsMidWorkout() = runBlocking {
+    @Test fun preservesRowerPaceButOmitsCalculatedSpeedForPartialWorkout() = runBlocking {
         val dao = database.workouts()
         val recorder = WorkoutRecorder(dao, scope)
         recorder.recordMetrics("sessionState" to 2, "elapsedS" to 100, "distanceM" to 300)
-        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 120, "distanceM" to 500)
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 120, "distanceM" to 500, "averagePace" to 145)
         recorder.recordMetrics("sessionState" to 4, "elapsedS" to 120, "distanceM" to 500)
         recorder.recordMetrics("sessionState" to 1)
 
@@ -490,7 +505,7 @@ class WorkoutPersistenceTest {
 
         assertTrue(workout.partial)
         assertNull(workout.averageSpeedKmh)
-        assertNull(workout.averagePaceSPer500M)
+        assertEquals(145.0, workout.averagePaceSPer500M!!, 0.0)
     }
 
     @Test fun disconnectAndRecoveryPreserveInterruptedWorkouts() = runBlocking {
@@ -510,15 +525,49 @@ class WorkoutPersistenceTest {
         dao.recoverInterrupted()
         val recovered = dao.workouts().single { it.id != first.id }
         assertEquals("interrupted", recovered.status)
-        assertEquals(recovered.lastSampleAt, recovered.endedAt)
+        assertEquals(dao.samples(recovered.id).single().timestamp, recovered.endedAt)
         assertEquals(1, dao.samples(recovered.id).size)
         assertEquals(recovered.endedAt, dao.segments(recovered.id).single().endedAt)
+    }
+
+    @Test fun recoveryRejectsRecordingsWithoutSamplesWithoutChangingOtherWorkouts() = runBlocking {
+        val dao = database.workouts()
+        val valid = Workout(id = "valid", startedAt = instant(100), partial = false, sampleCount = 1)
+        val missing = Workout(id = "missing", startedAt = instant(200), partial = false)
+        val imported = Workout(id = "imported", startedAt = instant(100), status = "completed", partial = false)
+        val validSegment = Segment(valid.id, 0, "rowing", instant(100))
+        val missingSegment = Segment(missing.id, 0, "rowing", instant(200))
+        dao.save(
+            valid,
+            WorkoutSample(valid.id, 0, instant(150), SessionState.IN_PROGRESS.code, resistanceLevel = 1),
+            listOf(validSegment),
+        )
+        dao.save(missing, null, listOf(missingSegment))
+        dao.save(imported, null)
+
+        try {
+            dao.recoverInterrupted()
+            fail("Expected recovery to reject a recording without samples")
+        } catch (error: IllegalStateException) {
+            assertTrue(error.message!!.contains("without samples"))
+        }
+        assertEquals(valid, dao.workout(valid.id))
+        assertEquals(missing, dao.workout(missing.id))
+        assertEquals(imported, dao.workout(imported.id))
+        assertEquals(listOf(validSegment), dao.segments(valid.id))
+        assertEquals(listOf(missingSegment), dao.segments(missing.id))
+
+        dao.insertSample(WorkoutSample(missing.id, 0, instant(250), SessionState.IN_PROGRESS.code, resistanceLevel = 1))
+        dao.recoverInterrupted()
+        assertEquals(instant(150), dao.workout(valid.id)!!.endedAt)
+        assertEquals(instant(250), dao.workout(missing.id)!!.endedAt)
+        assertEquals(imported, dao.workout(imported.id))
     }
 
     @Test fun resumesConsistentWorkoutWithoutFillingTheGap() = runBlocking {
         val dao = database.workouts()
         var now = 1_700_000_000_000L
-        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now })
+        val recorder = WorkoutRecorder(dao, scope, clock = { now })
         recorder.recordMetrics("sessionState" to 1)
         recorder.recordMetrics("sessionState" to 2, "elapsedS" to 60, "distanceM" to 100)
         now += 1_000
@@ -530,7 +579,6 @@ class WorkoutPersistenceTest {
 
         val workout = dao.workouts().single()
         assertEquals("completed", workout.status)
-        assertEquals(0L, workout.activeMs)
         assertEquals(listOf(100.0, 110.0), dao.samples(workout.id).map { it.distanceM })
         val segments = dao.segments(workout.id)
         assertEquals(2, segments.size)
@@ -543,7 +591,7 @@ class WorkoutPersistenceTest {
     @Test fun incompatibleCountersInterruptOldWorkoutOnReconnect() = runBlocking {
         val dao = database.workouts()
         var now = 1_700_000_000_000L
-        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now })
+        val recorder = WorkoutRecorder(dao, scope, clock = { now })
         recorder.recordMetrics("sessionState" to 1)
         recorder.recordMetrics("sessionState" to 2, "elapsedS" to 100, "distanceM" to 200)
         now += 1_000
@@ -561,7 +609,7 @@ class WorkoutPersistenceTest {
     @Test fun missingComparableCountersInterruptOldWorkout() = runBlocking {
         val dao = database.workouts()
         var now = 1_700_000_000_000L
-        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now })
+        val recorder = WorkoutRecorder(dao, scope, clock = { now })
         recorder.recordMetrics("sessionState" to 2, "elapsedS" to 100)
         now += 1_000
         recorder.pauseForReconnect()
@@ -574,7 +622,7 @@ class WorkoutPersistenceTest {
     @Test fun explicitStopDuringGapCompletesAtLastKnownBoundary() = runBlocking {
         val dao = database.workouts()
         var now = 1_700_000_000_000L
-        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now })
+        val recorder = WorkoutRecorder(dao, scope, clock = { now })
         recorder.recordMetrics("sessionState" to 1)
         recorder.recordMetrics("sessionState" to 2, "elapsedS" to 90)
         now += 1_000
@@ -591,7 +639,7 @@ class WorkoutPersistenceTest {
     @Test fun recoveryDuringGapKeepsTheClosedSegmentWithinTheWorkout() = runBlocking {
         val dao = database.workouts()
         var now = 1_700_000_000_000L
-        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now })
+        val recorder = WorkoutRecorder(dao, scope, clock = { now })
         recorder.recordMetrics("sessionState" to 2, "elapsedS" to 90)
         now += 1_000
         recorder.pauseForReconnect()
@@ -610,7 +658,7 @@ class WorkoutPersistenceTest {
     @Test fun recordsRepeatedTransitionsAndFinishesWhilePaused() = runBlocking {
         val dao = database.workouts()
         var now = 1_700_000_000_000L
-        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now })
+        val recorder = WorkoutRecorder(dao, scope, clock = { now })
         fun send(state: Int?) {
             recorder.recordMetrics("sessionState" to state)
             now += 1_000
@@ -641,7 +689,7 @@ class WorkoutPersistenceTest {
     @Test fun unknownStateDoesNotSplitTheCurrentSegment() = runBlocking {
         val dao = database.workouts()
         var now = 1_700_000_000_000L
-        val recorder = WorkoutRecorder(dao, scope, clock = { now }, monotonicClock = { now })
+        val recorder = WorkoutRecorder(dao, scope, clock = { now })
         recorder.recordMetrics("sessionState" to 1)
         recorder.recordMetrics("sessionState" to 2)
         now += 1_000
@@ -660,7 +708,6 @@ class WorkoutPersistenceTest {
         val workout = Workout(
             id = "test",
             startedAt = instant(100),
-            lastSampleAt = instant(100),
             partial = false,
         )
         dao.save(workout, null)
@@ -683,7 +730,6 @@ class WorkoutPersistenceTest {
         val original = Workout(
             id = "test",
             startedAt = instant(100),
-            lastSampleAt = instant(100),
             partial = false,
         )
         dao.save(original, null)
@@ -721,6 +767,7 @@ class WorkoutPersistenceTest {
             override suspend fun markExported(id: String) = dao.markExported(id)
             override suspend fun samples(id: String) = dao.samples(id)
             override suspend fun segments(id: String) = dao.segments(id)
+            override suspend fun hasRecordingWithoutSamples() = dao.hasRecordingWithoutSamples()
             override suspend fun closeRecoveredSegments() = dao.closeRecoveredSegments()
             override suspend fun markInterrupted() = dao.markInterrupted()
             override suspend fun recoverInterrupted() = dao.recoverInterrupted()
@@ -730,8 +777,8 @@ class WorkoutPersistenceTest {
             }
         }
         var now = 1_700_000_000_000L
-        val recorder = WorkoutRecorder(failingDao, scope, clock = { now }, monotonicClock = { now })
-        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 0, "distanceM" to 10)
+        val recorder = WorkoutRecorder(failingDao, scope, clock = { now })
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 0, "distanceM" to 10, "cadenceSpm" to 10)
         waitUntil { dao.workouts().isNotEmpty() }
         now += 1_000
         recorder.pauseForReconnect()
@@ -739,15 +786,16 @@ class WorkoutPersistenceTest {
         waitUntil { dao.segments(workout.id).single().endedAt != null }
         now += 1_000
         failingDao.failWrites = true
-        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 70, "distanceM" to 20)
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 70, "distanceM" to 20, "cadenceSpm" to 100)
         val message = withTimeout(10_000.milliseconds) { recorder.error.first { it != null } }
         assertTrue(requireNotNull(message).contains("Workout storage failed"))
         failingDao.failWrites = false
         now += 1_000
-        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 71, "distanceM" to 21)
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 71, "distanceM" to 21, "cadenceSpm" to 30)
         now += 1_000
         recorder.finish(completed = true)
         assertEquals(listOf(10.0, 21.0), dao.samples(workout.id).map { it.distanceM })
+        assertEquals(20.0, dao.workout(workout.id)!!.averageCadenceSpm!!, 0.0)
         assertEquals(2, dao.segments(workout.id).size)
     }
 }

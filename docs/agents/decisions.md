@@ -22,9 +22,10 @@ current implementation and tests; this list is a short index, not a specificatio
   and
   [`RowerTracking.kt`](../../android/app/src/main/java/io/radrower/workout/RowerTracking.kt);
   validate lifecycle behavior on a device.
-- **Android database:** the pre-release schema was reset to version 1 with the
-  current entities. There is no destructive migration fallback; never clear or
-  replace user data automatically.
+- **Android database:** Room version 2 migrates the committed version 1 schema
+  and the later version 1 schema already matching version 2. Other version 1
+  identities are rejected; there is no destructive migration fallback. Never
+  clear or replace user data automatically.
 - **Health Connect:** eligible completed workouts are exported in the background
   when the export setting is enabled. Local recordings remain available if
   permissions or export fail. See

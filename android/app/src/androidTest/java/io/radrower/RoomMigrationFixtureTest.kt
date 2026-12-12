@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.data.MIGRATION_1_2
 import io.radrower.core.data.RadRowerDatabase
 import io.radrower.core.data.WorkoutSample
 import java.time.Instant
@@ -26,6 +27,7 @@ class RoomMigrationFixtureTest {
         context.deleteDatabase(databaseName)
         val database = Room.databaseBuilder(context, RadRowerDatabase::class.java, databaseName)
             .createFromAsset("migrated-room-v1.db")
+            .addMigrations(MIGRATION_1_2)
             .build()
         try {
             val dao = database.workouts()
@@ -36,17 +38,13 @@ class RoomMigrationFixtureTest {
 
             assertEquals(Instant.ofEpochMilli(1_000), completed.startedAt)
             assertEquals(Instant.ofEpochMilli(2_000), completed.endedAt)
-            assertEquals(Instant.ofEpochMilli(1_500), completed.lastSampleAt)
             assertEquals("completed", completed.status)
             assertEquals(42.5, completed.distanceM!!, 0.0)
             assertEquals(1, completed.sampleCount)
-            assertEquals(500L, completed.activeMs)
-            assertEquals(24.5, completed.cadenceTotalSpm, 0.0)
             assertFalse(completed.exported)
 
             assertEquals(Instant.ofEpochMilli(3_000), recording.startedAt)
             assertNull(recording.endedAt)
-            assertEquals(Instant.ofEpochMilli(3_500), recording.lastSampleAt)
             assertEquals("recording", recording.status)
             assertFalse(recording.partial)
 

@@ -91,7 +91,6 @@ class ViewModelsTest {
         val workout = Workout(
             id = "one",
             startedAt = Instant.ofEpochMilli(1),
-            lastSampleAt = Instant.ofEpochMilli(1),
             partial = false,
         )
         workouts.value = listOf(workout)
@@ -227,7 +226,6 @@ class ViewModelsTest {
         val workout = Workout(
             id = "new",
             startedAt = Instant.ofEpochMilli(1),
-            lastSampleAt = Instant.ofEpochMilli(1),
             partial = false,
         )
         workouts.value = listOf(workout)

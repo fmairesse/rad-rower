@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 TOOLS = Path(__file__).resolve().parent
-SCHEMA = TOOLS.parent / "app/schemas/io.radrower.core.data.RadRowerDatabase/1.json"
+SCHEMA = TOOLS.parent / "app/schemas/io.radrower.core.data.RadRowerDatabase/2.json"
 PACKAGE = "io.radrower"
 HEADERS = (
     "id", "Date", "Distance", "Moving Time", "Avg HR", "Avg Power",
@@ -103,16 +103,12 @@ def read_workouts(path: Path) -> list[dict[str, SqlValue]]:
                 "id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"https://intervals.icu/activities/{source_id}")),
                 "startedAtEpochMs": round(start.timestamp() * 1000),
                 "endedAtEpochMs": round(end.timestamp() * 1000),
-                "lastSampleAtEpochMs": round(end.timestamp() * 1000),
                 "status": "completed",
                 "partial": 0,
                 "sampleCount": 0,
-                "activeMs": round(duration * 1000),
                 "distanceM": distance,
                 "caloriesKcal": calories,
                 "elapsedS": duration,
-                "cadenceTotalSpm": 0.0,
-                "cadenceSampleCount": 0,
                 "averagePowerW": power,
                 "averageHeartRateBpm": int(heart_rate) if heart_rate is not None else None,
                 "averageSpeedKmh": speed,

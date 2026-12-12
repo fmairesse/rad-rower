@@ -16,6 +16,8 @@ import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
@@ -24,20 +26,15 @@ internal data class Workout(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "startedAtEpochMs") val startedAt: Instant,
     @ColumnInfo(name = "endedAtEpochMs") val endedAt: Instant? = null,
-    @ColumnInfo(name = "lastSampleAtEpochMs") val lastSampleAt: Instant,
     val status: String = "recording",
     val partial: Boolean,
     val sampleCount: Int = 0,
-    val activeMs: Long = 0,
     val distanceM: Double? = null,
     val caloriesKcal: Double? = null,
     val strokesCount: Double? = null,
     val elapsedS: Double? = null,
-    val cadenceTotalSpm: Double = 0.0,
-    val cadenceSampleCount: Int = 0,
     val averageCadenceSpm: Double? = null,
     val averagePowerW: Double? = null,
-    val rowerAveragePaceSPer500M: Double? = null,
     val caloriesPerHour: Double? = null,
     val averageHeartRateBpm: Int? = null,
     val averageSpeedKmh: Double? = null,
@@ -168,28 +165,127 @@ internal abstract class WorkoutDao {
     abstract suspend fun segments(id: String): List<Segment>
 
     @Query("""
+        SELECT EXISTS(
+            SELECT 1 FROM workouts
+            WHERE status = 'recording'
+            AND NOT EXISTS (SELECT 1 FROM samples WHERE samples.workoutId = workouts.id)
+        )
+    """)
+    abstract suspend fun hasRecordingWithoutSamples(): Boolean
+
+    @Query("""
         UPDATE segments SET endedAtEpochMs = (
-            SELECT lastSampleAtEpochMs FROM workouts WHERE workouts.id = segments.workoutId
+            SELECT MAX(timestampEpochMs) FROM samples WHERE samples.workoutId = segments.workoutId
         )
         WHERE endedAtEpochMs IS NULL AND workoutId IN (SELECT id FROM workouts WHERE status = 'recording')
     """)
     abstract suspend fun closeRecoveredSegments()
 
     @Query("""
-        UPDATE workouts SET status = 'interrupted', endedAtEpochMs = MAX(lastSampleAtEpochMs,
-            COALESCE((SELECT MAX(endedAtEpochMs) FROM segments WHERE segments.workoutId = workouts.id), lastSampleAtEpochMs))
+        UPDATE workouts SET status = 'interrupted', endedAtEpochMs = MAX(
+            (SELECT MAX(timestampEpochMs) FROM samples WHERE samples.workoutId = workouts.id),
+            COALESCE(
+                (SELECT MAX(endedAtEpochMs) FROM segments WHERE segments.workoutId = workouts.id),
+                (SELECT MAX(timestampEpochMs) FROM samples WHERE samples.workoutId = workouts.id)
+            )
+        )
         WHERE status = 'recording'
     """)
     abstract suspend fun markInterrupted()
 
     @Transaction
     open suspend fun recoverInterrupted() {
+        check(!hasRecordingWithoutSamples()) { "Cannot recover a recording workout without samples." }
         closeRecoveredSegments()
         markInterrupted()
     }
 }
 
-@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 1, exportSchema = true)
+internal val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val identity = db.query("SELECT identity_hash FROM room_master_table WHERE id = 42").use {
+            check(it.moveToFirst()) { "Missing Room v1 schema identity." }
+            it.getString(0)
+        }
+        when (identity) {
+            "8602a96713910adee4cd382339b52784" -> return
+            "c1105f1df2c08544bcbe1463e0b7167e" -> Unit
+            else -> error("Unsupported Room v1 schema identity: $identity")
+        }
+        db.query("PRAGMA foreign_key_check").use {
+            check(!it.moveToFirst()) { "Cannot migrate a database with foreign-key violations." }
+        }
+        db.execSQL("CREATE TEMP TABLE `migration_samples` AS SELECT * FROM `samples`")
+        db.execSQL("CREATE TEMP TABLE `migration_segments` AS SELECT * FROM `segments`")
+        db.execSQL("DROP TABLE `samples`")
+        db.execSQL("DROP TABLE `segments`")
+        db.execSQL("""
+            CREATE TABLE `workouts_v2` (
+                `id` TEXT NOT NULL, `startedAtEpochMs` INTEGER NOT NULL, `endedAtEpochMs` INTEGER,
+                `status` TEXT NOT NULL, `partial` INTEGER NOT NULL, `sampleCount` INTEGER NOT NULL,
+                `distanceM` REAL, `caloriesKcal` REAL, `strokesCount` REAL, `elapsedS` REAL,
+                `averageCadenceSpm` REAL, `averagePowerW` REAL, `caloriesPerHour` REAL,
+                `averageHeartRateBpm` INTEGER, `averageSpeedKmh` REAL, `averagePaceSPer500M` REAL,
+                `exported` INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(`id`)
+            )
+        """.trimIndent())
+        db.execSQL("""
+            INSERT INTO `workouts_v2` (
+                `id`, `startedAtEpochMs`, `endedAtEpochMs`, `status`, `partial`, `sampleCount`,
+                `distanceM`, `caloriesKcal`, `strokesCount`, `elapsedS`, `averageCadenceSpm`,
+                `averagePowerW`, `caloriesPerHour`, `averageHeartRateBpm`, `averageSpeedKmh`,
+                `averagePaceSPer500M`, `exported`
+            )
+            SELECT `id`, `startedAtEpochMs`, `endedAtEpochMs`, `status`, `partial`, `sampleCount`,
+                `distanceM`, `caloriesKcal`, `strokesCount`, `elapsedS`, `averageCadenceSpm`,
+                `averagePowerW`, `caloriesPerHour`, `averageHeartRateBpm`, `averageSpeedKmh`,
+                `rowerAveragePaceSPer500M`, `exported`
+            FROM `workouts`
+        """.trimIndent())
+        db.execSQL("DROP TABLE `workouts`")
+        db.execSQL("ALTER TABLE `workouts_v2` RENAME TO `workouts`")
+        db.execSQL("""
+            CREATE TABLE `samples` (
+                `workoutId` TEXT NOT NULL, `sequence` INTEGER NOT NULL, `timestampEpochMs` INTEGER NOT NULL,
+                `sessionState` INTEGER NOT NULL, `powerW` REAL, `distanceM` REAL, `resistanceLevel` INTEGER NOT NULL,
+                `elapsedS` REAL, `caloriesKcal` REAL, `strokesCount` REAL, `cadenceSpm` REAL,
+                `paceSPer500M` REAL, `speedKmh` REAL, `heartBeatBpm` INTEGER,
+                PRIMARY KEY(`workoutId`, `sequence`),
+                FOREIGN KEY(`workoutId`) REFERENCES `workouts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX `index_samples_workoutId` ON `samples` (`workoutId`)")
+        db.execSQL("""
+            INSERT INTO `samples` (
+                `workoutId`, `sequence`, `timestampEpochMs`, `sessionState`, `powerW`, `distanceM`,
+                `resistanceLevel`, `elapsedS`, `caloriesKcal`, `strokesCount`, `cadenceSpm`,
+                `paceSPer500M`, `speedKmh`, `heartBeatBpm`
+            )
+            SELECT `workoutId`, `sequence`, `timestampEpochMs`, `sessionState`, `powerW`, `distanceM`,
+                `resistanceLevel`, `elapsedS`, `caloriesKcal`, `strokesCount`, `cadenceSpm`,
+                `paceSPer500M`, `speedKmh`, `heartBeatBpm`
+            FROM `migration_samples`
+        """.trimIndent())
+        db.execSQL("""
+            CREATE TABLE `segments` (
+                `workoutId` TEXT NOT NULL, `sequence` INTEGER NOT NULL, `type` TEXT NOT NULL,
+                `startedAtEpochMs` INTEGER NOT NULL, `endedAtEpochMs` INTEGER,
+                PRIMARY KEY(`workoutId`, `sequence`),
+                FOREIGN KEY(`workoutId`) REFERENCES `workouts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX `index_segments_workoutId` ON `segments` (`workoutId`)")
+        db.execSQL("""
+            INSERT INTO `segments` (`workoutId`, `sequence`, `type`, `startedAtEpochMs`, `endedAtEpochMs`)
+            SELECT `workoutId`, `sequence`, `type`, `startedAtEpochMs`, `endedAtEpochMs`
+            FROM `migration_segments`
+        """.trimIndent())
+        db.execSQL("DROP TABLE `migration_samples`")
+        db.execSQL("DROP TABLE `migration_segments`")
+    }
+}
+
+@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 2, exportSchema = true)
 @TypeConverters(InstantConverters::class)
 internal abstract class RadRowerDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
@@ -197,6 +293,7 @@ internal abstract class RadRowerDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): RadRowerDatabase =
             Room.databaseBuilder(context.applicationContext, RadRowerDatabase::class.java, "workouts.db")
+                .addMigrations(MIGRATION_1_2)
                 .build()
     }
 }

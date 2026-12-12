@@ -64,7 +64,6 @@ class HistoryListScreenTest {
         id = id,
         startedAt = Instant.ofEpochMilli(timestamp),
         endedAt = Instant.ofEpochMilli(timestamp + 3_723_000),
-        lastSampleAt = Instant.ofEpochMilli(timestamp),
         status = "completed",
         partial = false,
         elapsedS = 3723.0,

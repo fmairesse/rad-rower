@@ -24,9 +24,17 @@ class WorkoutRecorderResistanceTest {
         val savedSamples = mutableListOf<WorkoutSample>()
         val savedWorkouts = mutableListOf<Workout>()
         val savedSegments = mutableListOf<Segment>()
+        var failNextSave = false
+        var failRecovery = false
 
-        override suspend fun recoverInterrupted() = Unit
+        override suspend fun recoverInterrupted() {
+            check(!failRecovery) { "Cannot recover a recording workout without samples." }
+        }
         override suspend fun save(workout: Workout, sample: WorkoutSample?, segments: List<Segment>) {
+            if (failNextSave) {
+                failNextSave = false
+                error("Storage unavailable")
+            }
             savedWorkouts += workout
             if (sample != null) savedSamples += sample
             savedSegments += segments
@@ -44,6 +52,7 @@ class WorkoutRecorderResistanceTest {
         override suspend fun markExported(id: String): Unit = error("Unexpected call")
         override suspend fun samples(id: String): List<WorkoutSample> = error("Unexpected call")
         override suspend fun segments(id: String): List<Segment> = error("Unexpected call")
+        override suspend fun hasRecordingWithoutSamples(): Boolean = error("Unexpected call")
         override suspend fun closeRecoveredSegments(): Unit = error("Unexpected call")
         override suspend fun markInterrupted(): Unit = error("Unexpected call")
     }
@@ -53,9 +62,47 @@ class WorkoutRecorderResistanceTest {
         resistanceLevel = MetricUpdate(resistance),
     )
 
+    @Test fun recoveryFailureIsReportedBeforeRecording() = runTest {
+        val dao = RecordingDao().apply { failRecovery = true }
+        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { 0 })
+        recorder.record(update(SessionState.IN_PROGRESS, 1), 24)
+        runCurrent()
+
+        assertEquals(emptyList<WorkoutSample>(), dao.savedSamples)
+        assertEquals(
+            "Workout storage unavailable: Cannot recover a recording workout without samples.",
+            recorder.error.value,
+        )
+    }
+
+    @Test fun chronologyUsesLastSuccessfullySavedSample() = runTest {
+        val dao = RecordingDao()
+        var now = 2_000L
+        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { now })
+        recorder.record(update(SessionState.IN_PROGRESS, 1), 24)
+        runCurrent()
+
+        dao.failNextSave = true
+        now = 3_000
+        recorder.record(update(SessionState.IN_PROGRESS, 1), 24)
+        runCurrent()
+        assertEquals(1, dao.savedSamples.size)
+
+        now = 2_500
+        recorder.record(update(SessionState.IN_PROGRESS, 1), 24)
+        runCurrent()
+        assertEquals(2, dao.savedSamples.size)
+
+        now = 2_400
+        recorder.record(update(SessionState.IN_PROGRESS, 1), 24)
+        runCurrent()
+        assertEquals(2, dao.savedSamples.size)
+        assertEquals(true, recorder.error.value?.contains("Workout time moved backwards"))
+    }
+
     @Test fun recordsOnlyLevelsWithinTheMaximumOfEachUpdate() = runTest {
         val dao = RecordingDao()
-        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { 0 }, monotonicClock = { 0 })
+        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { 0 })
         recorder.record(update(SessionState.IN_PROGRESS, 32), maxResistanceLevel = 32)
         recorder.record(update(SessionState.IN_PROGRESS, 9), maxResistanceLevel = 8)
         runCurrent()
@@ -66,7 +113,7 @@ class WorkoutRecorderResistanceTest {
 
     @Test fun unknownStateDoesNotFinishAnActiveWorkout() = runTest {
         val dao = RecordingDao()
-        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { 0 }, monotonicClock = { 0 })
+        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { 0 })
         for (state in listOf(SessionState.IN_PROGRESS, SessionState.UNKNOWN, SessionState.IN_PROGRESS)) {
             recorder.record(update(state, 1), maxResistanceLevel = 24)
         }
@@ -77,10 +124,10 @@ class WorkoutRecorderResistanceTest {
         assertNull(recorder.error.value)
     }
 
-    @Test fun unknownStateDoesNotSplitTheActiveSegmentOrStopActiveTime() = runTest {
+    @Test fun unknownStateDoesNotSplitTheActiveSegment() = runTest {
         val dao = RecordingDao()
         var now = 0L
-        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { now }, monotonicClock = { now })
+        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { now })
         fun send(update: RowerMetricUpdate) {
             recorder.record(update, maxResistanceLevel = 24)
             now += 1_000
@@ -102,14 +149,15 @@ class WorkoutRecorderResistanceTest {
         assertEquals(1, dao.savedSamples.map { it.workoutId }.distinct().size)
         assertEquals(listOf("rowing"), dao.savedSegments.map { it.type }.distinct())
         assertEquals(listOf(0), dao.savedSegments.map { it.sequence }.distinct())
-        assertEquals(3_000, dao.savedWorkouts.last().activeMs)
+        assertEquals(0L, dao.savedSegments.first().startedAt.toEpochMilli())
+        assertEquals(3_000L, dao.savedSegments.last().endedAt!!.toEpochMilli())
         assertNull(recorder.error.value)
     }
 
     @Test fun unknownStateWithProgressingMetricsKeepsAWorkoutAcrossReconnect() = runTest {
         val dao = RecordingDao()
         var now = 0L
-        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { now }, monotonicClock = { now })
+        val recorder = WorkoutRecorder(dao, backgroundScope, clock = { now })
         fun send(state: SessionState, elapsed: Double, distance: Double) {
             recorder.record(
                 RowerMetricUpdate(
@@ -149,7 +197,7 @@ class WorkoutRecorderResistanceTest {
             Triple(1, 0, false),
         )) {
             val dao = RecordingDao()
-            val recorder = WorkoutRecorder(dao, backgroundScope, clock = { 0 }, monotonicClock = { 0 })
+            val recorder = WorkoutRecorder(dao, backgroundScope, clock = { 0 })
             recorder.record(update(SessionState.IN_PROGRESS, level), maximum)
             runCurrent()
             assertEquals(if (valid) listOf(level) else emptyList<Int>(), dao.savedSamples.map { it.resistanceLevel })

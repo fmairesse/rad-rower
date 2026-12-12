@@ -1,6 +1,5 @@
 package io.radrower.workout
 
-import android.os.SystemClock
 import io.radrower.core.bluetooth.RowerMetricUpdate
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.bluetooth.WorkoutContinuity
@@ -25,7 +24,6 @@ internal class WorkoutRecorder(
     private val dao: WorkoutDao,
     scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val monotonicClock: () -> Long = SystemClock::elapsedRealtime,
     private val onShortWorkout: () -> Unit = {},
     private val onCompleted: suspend (Workout) -> Unit = {},
 ) {
@@ -34,7 +32,6 @@ internal class WorkoutRecorder(
             val metrics: RowerMetricUpdate,
             val maxResistanceLevel: Int,
             val timestamp: Instant,
-            val monotonicMs: Long,
         ) : Event
 
         data class Disconnect(
@@ -51,9 +48,11 @@ internal class WorkoutRecorder(
     private var current: Workout? = null
     private var currentSegment: Segment? = null
     private var rowerState: SessionState? = null
-    private var lastMonotonicMs: Long? = null
+    private var lastSavedSampleAt: Instant? = null
     private var gap: Event.Gap? = null
     private var segmentSequence = -1
+    private var cadenceTotalSpm = 0.0
+    private var cadenceSampleCount = 0
 
     init {
         scope.launch {
@@ -88,9 +87,9 @@ internal class WorkoutRecorder(
                     if (event is Event.Gap) failure = error
                     if (event is Event.Disconnect) {
                         current = null
+                        lastSavedSampleAt = null
                         currentSegment = null
                         rowerState = null
-                        lastMonotonicMs = null
                     }
                 }
             }
@@ -99,7 +98,7 @@ internal class WorkoutRecorder(
 
     fun record(metrics: RowerMetricUpdate, maxResistanceLevel: Int) {
         val now = Instant.ofEpochMilli(clock())
-        events.trySend(Event.Metrics(metrics, maxResistanceLevel, now, monotonicClock()))
+        events.trySend(Event.Metrics(metrics, maxResistanceLevel, now))
     }
 
     fun disconnect() {
@@ -122,13 +121,12 @@ internal class WorkoutRecorder(
     private suspend fun pauseForReconnect(event: Event.Gap) {
         val workout = current ?: return
         if (gap != null) return
-        require(event.timestamp >= workout.lastSampleAt) { "Workout time moved backwards." }
+        require(event.timestamp >= checkNotNull(lastSavedSampleAt)) { "Workout time moved backwards." }
         val segment = currentSegment
         if (segment != null) {
             dao.save(workout, null, listOf(segment.copy(endedAt = event.timestamp)))
         }
         currentSegment = null
-        lastMonotonicMs = null
         gap = event
     }
 
@@ -154,7 +152,6 @@ internal class WorkoutRecorder(
                 Workout(
                     id = UUID.randomUUID().toString(),
                     startedAt = event.timestamp,
-                    lastSampleAt = event.timestamp,
                     partial =
                         state == SessionState.PAUSED ||
                             (rowerState != SessionState.IDLE && (event.metrics.elapsedS?.value ?: 0.0) > 2),
@@ -163,21 +160,9 @@ internal class WorkoutRecorder(
                 return
             }
         val sampleState = requireNotNull(state ?: rowerState)
-        require(previous == null || event.timestamp >= previous.lastSampleAt) {
+        require(previous == null || event.timestamp >= checkNotNull(lastSavedSampleAt)) {
             "Workout time moved backwards."
         }
-        val activeMs =
-            workout.activeMs +
-                if (previous != null &&
-                    (rowerState == SessionState.IN_PROGRESS ||
-                        (rowerState == SessionState.UNKNOWN && currentSegment?.type == "rowing")) &&
-                    lastMonotonicMs != null
-                ) {
-                    max(0, event.monotonicMs - requireNotNull(lastMonotonicMs))
-                } else {
-                    0
-                }
-
         fun metric(value: Double?): Double? = value?.takeIf { it.isFinite() }
 
         fun counter(
@@ -190,8 +175,10 @@ internal class WorkoutRecorder(
 
         val cadenceSpm = metric(event.metrics.cadenceSpm?.value)
         val validCadence = cadenceSpm != null && cadenceSpm > 0 && sampleState == SessionState.IN_PROGRESS
-        val cadenceTotalSpm = workout.cadenceTotalSpm + if (validCadence) cadenceSpm else 0.0
-        val cadenceSampleCount = workout.cadenceSampleCount + if (validCadence) 1 else 0
+        val nextCadenceTotalSpm = (if (previous == null) 0.0 else cadenceTotalSpm) +
+            if (validCadence) cadenceSpm else 0.0
+        val nextCadenceSampleCount = (if (previous == null) 0 else cadenceSampleCount) +
+            if (validCadence) 1 else 0
         val distanceM = counter(event.metrics.distanceM?.value, workout.distanceM)
         val elapsedS = counter(event.metrics.elapsedS?.value, workout.elapsedS)
         val hasAverage =
@@ -207,36 +194,31 @@ internal class WorkoutRecorder(
         if (finished && elapsedS != null && elapsedS < 60) {
             check(dao.deleteWorkout(workout.id) == 1) { "Short workout could not be deleted." }
             current = null
+            lastSavedSampleAt = null
             currentSegment = null
             rowerState = null
-            lastMonotonicMs = null
             segmentSequence = -1
             onShortWorkout()
             return
         }
         val next =
             workout.copy(
-                lastSampleAt = event.timestamp,
                 endedAt = if (finished) event.timestamp else null,
                 status = if (finished) "completed" else "recording",
                 sampleCount = workout.sampleCount + 1,
-                activeMs = activeMs,
                 distanceM = distanceM,
                 caloriesKcal = counter(event.metrics.caloriesKcal?.value, workout.caloriesKcal),
                 strokesCount = counter(event.metrics.strokesCount?.value, workout.strokesCount),
                 elapsedS = elapsedS,
-                cadenceTotalSpm = cadenceTotalSpm,
-                cadenceSampleCount = cadenceSampleCount,
                 averageCadenceSpm =
-                    if (cadenceSampleCount > 0) round2(cadenceTotalSpm / cadenceSampleCount) else null,
+                    if (nextCadenceSampleCount > 0) round2(nextCadenceTotalSpm / nextCadenceSampleCount) else null,
                 averagePowerW = metric(event.metrics.averageWatts?.value) ?: workout.averagePowerW,
-                rowerAveragePaceSPer500M =
-                    metric(event.metrics.averagePace?.value) ?: workout.rowerAveragePaceSPer500M,
+                averagePaceSPer500M =
+                    metric(event.metrics.averagePace?.value) ?: workout.averagePaceSPer500M,
                 caloriesPerHour = metric(event.metrics.caloriesPerHour?.value) ?: workout.caloriesPerHour,
                 averageHeartRateBpm =
                     event.metrics.averageHeartRateBpm?.value?.takeIf { it > 0 } ?: workout.averageHeartRateBpm,
                 averageSpeedKmh = if (hasAverage) round2(distanceM / elapsedS * 3.6) else null,
-                averagePaceSPer500M = if (hasAverage) round2(elapsedS * 500 / distanceM) else null,
             )
         val sample = WorkoutSample(
             workoutId = workout.id,
@@ -277,6 +259,9 @@ internal class WorkoutRecorder(
             segmentChanges += nextSegment
         }
         dao.save(next, sample, segmentChanges)
+        cadenceTotalSpm = nextCadenceTotalSpm
+        cadenceSampleCount = nextCadenceSampleCount
+        lastSavedSampleAt = if (finished) null else event.timestamp
         gap = null
         current = if (finished) null else next
         currentSegment = nextSegment
@@ -287,7 +272,6 @@ internal class WorkoutRecorder(
         } else if (state != null) {
             rowerState = state
         }
-        lastMonotonicMs = if (finished) null else event.monotonicMs
         if (finished) {
             try {
                 onCompleted(next)
@@ -303,7 +287,7 @@ internal class WorkoutRecorder(
         val workout = current ?: return
         val segment = currentSegment
         val timestamp = gap?.timestamp ?: event.timestamp
-        require(timestamp >= workout.lastSampleAt) { "Workout time moved backwards." }
+        require(timestamp >= checkNotNull(lastSavedSampleAt)) { "Workout time moved backwards." }
         dao.save(
             workout.copy(
                 status = "interrupted",
@@ -313,9 +297,9 @@ internal class WorkoutRecorder(
             listOfNotNull(segment?.copy(endedAt = timestamp)),
         )
         current = null
+        lastSavedSampleAt = null
         currentSegment = null
         rowerState = null
-        lastMonotonicMs = null
         gap = null
         segmentSequence = -1
     }
@@ -328,7 +312,7 @@ internal class WorkoutRecorder(
             interrupt(Event.Disconnect(timestamp))
             return
         }
-        require(timestamp >= workout.lastSampleAt) { "Workout time moved backwards." }
+        require(timestamp >= checkNotNull(lastSavedSampleAt)) { "Workout time moved backwards." }
         if (workout.elapsedS != null && workout.elapsedS < 60) {
             check(dao.deleteWorkout(workout.id) == 1) { "Short workout could not be deleted." }
             onShortWorkout()
@@ -336,9 +320,9 @@ internal class WorkoutRecorder(
             val completed = workout.copy(status = "completed", endedAt = timestamp)
             dao.save(completed, null, listOfNotNull(currentSegment?.copy(endedAt = timestamp)))
             current = null
+            lastSavedSampleAt = null
             currentSegment = null
             rowerState = null
-            lastMonotonicMs = null
             gap = null
             segmentSequence = -1
             try {
@@ -350,9 +334,9 @@ internal class WorkoutRecorder(
             }
         }
         current = null
+        lastSavedSampleAt = null
         currentSegment = null
         rowerState = null
-        lastMonotonicMs = null
         gap = null
         segmentSequence = -1
     }
