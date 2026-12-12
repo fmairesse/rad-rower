@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.radrower.core.data.MIGRATION_1_2
+import io.radrower.core.data.MIGRATION_2_3
 import io.radrower.core.data.RadRowerDatabase
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -76,7 +77,7 @@ class RoomV1MigrationTest {
     @Test fun migratesRowerPaceAndPreservesSamplesSegmentsAndForeignKeys() = runBlocking {
         createV1()
         val db = Room.databaseBuilder(context, RadRowerDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2).build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
         try {
             val dao = db.workouts()
             assertEquals(145.0, dao.workout("rower")!!.averagePaceSPer500M!!, 0.0)
@@ -94,7 +95,7 @@ class RoomV1MigrationTest {
     @Test fun rejectsUnknownSchemaWithoutChangingVersionOrRows() {
         createV1(identityOverride = "unknown")
         val db = Room.databaseBuilder(context, RadRowerDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2).allowMainThreadQueries().build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3).allowMainThreadQueries().build()
         try {
             try {
                 db.openHelper.writableDatabase
@@ -112,27 +113,27 @@ class RoomV1MigrationTest {
                 assertEquals(2, cursor.getInt(0))
             }
         }
+    }
 
-        @Test fun migratesCurrentSchemaAlreadyLabeledVersionOne() {
-            context.deleteDatabase(name)
-            context.assets.open("migrated-room-v1.db").use { input ->
-                context.getDatabasePath(name).apply { parentFile!!.mkdirs() }.outputStream().use { output ->
-                    input.copyTo(output)
+    @Test fun migratesCurrentSchemaAlreadyLabeledVersionOne() {
+        context.deleteDatabase(name)
+        context.assets.open("migrated-room-v1.db").use { input ->
+            context.getDatabasePath(name).apply { parentFile!!.mkdirs() }.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        }
+        val db = Room.databaseBuilder(context, RadRowerDatabase::class.java, name)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3).allowMainThreadQueries().build()
+        try {
+            val sqlite = db.openHelper.writableDatabase
+            for (table in listOf("workouts", "samples", "segments")) {
+                sqlite.query("SELECT COUNT(*) FROM `$table`").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(2, it.getInt(0))
                 }
             }
-            val db = Room.databaseBuilder(context, RadRowerDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2).allowMainThreadQueries().build()
-            try {
-                val sqlite = db.openHelper.writableDatabase
-                for (table in listOf("workouts", "samples", "segments")) {
-                    sqlite.query("SELECT COUNT(*) FROM `$table`").use {
-                        assertTrue(it.moveToFirst())
-                        assertEquals(2, it.getInt(0))
-                    }
-                }
-            } finally {
-                db.close()
-            }
+        } finally {
+            db.close()
         }
     }
 }

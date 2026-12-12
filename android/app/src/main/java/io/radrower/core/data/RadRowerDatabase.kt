@@ -58,7 +58,6 @@ internal data class WorkoutSummary(
         childColumns = ["workoutId"],
         onDelete = ForeignKey.CASCADE,
     )],
-    indices = [Index("workoutId")],
 )
 internal data class WorkoutSample(
     val workoutId: String,
@@ -285,7 +284,13 @@ internal val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
-@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 2, exportSchema = true)
+internal val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP INDEX `index_samples_workoutId`")
+    }
+}
+
+@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 3, exportSchema = true)
 @TypeConverters(InstantConverters::class)
 internal abstract class RadRowerDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
@@ -293,7 +298,7 @@ internal abstract class RadRowerDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): RadRowerDatabase =
             Room.databaseBuilder(context.applicationContext, RadRowerDatabase::class.java, "workouts.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

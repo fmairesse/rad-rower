@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.data.MIGRATION_1_2
+import io.radrower.core.data.MIGRATION_2_3
 import io.radrower.core.data.RadRowerDatabase
 import io.radrower.core.data.WorkoutSample
 import java.time.Instant
@@ -27,7 +28,7 @@ class RoomMigrationFixtureTest {
         context.deleteDatabase(databaseName)
         val database = Room.databaseBuilder(context, RadRowerDatabase::class.java, databaseName)
             .createFromAsset("migrated-room-v1.db")
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
         try {
             val dao = database.workouts()
