@@ -36,6 +36,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 internal class RowerServiceClient(private val app: RadRowerApplication) : RowerClient {
@@ -139,7 +140,8 @@ internal class RowerService : Service() {
             NotificationChannel(CHANNEL_ID, "Rower tracking", NotificationManager.IMPORTANCE_LOW),
         )
         scope.launch {
-            rower.state.collect {
+            // Skip the replayed initial DISCONNECTED so it does not overwrite the client's SCANNING state.
+            rower.state.drop(1).collect {
                 if (!stopping) {
                     client.publish(it.copy(workoutActive = workoutActive, maxResistanceLevel = rower.maxResistanceLevel))
                     updateNotification()
