@@ -122,7 +122,7 @@ internal object ProFormSportRlProtocol {
                         },
                         elapsedS = body.u16(21),
                         caloriesKcal = body.u32(34) / 100000.0,
-                        averageWatts = body.u8(40),
+                        averageWatts = body.u16(40),
                         paused = body.u8(45),
                         caloriesPerHour =
                             if (powerW != 0) (3.2438 * powerW + 174.66).roundToInt() else null,

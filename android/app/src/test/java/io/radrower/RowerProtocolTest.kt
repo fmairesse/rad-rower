@@ -144,6 +144,24 @@ class RowerProtocolTest {
         )
     }
 
+    @Test fun decodesAveragePowerAsLittleEndian16Bit() {
+        for ((watts, low, high) in listOf(
+            Triple(0, 0, 0),
+            Triple(255, 255, 0),
+            Triple(256, 0, 1),
+            Triple(362, 106, 1),
+            Triple(513, 1, 2),
+        )) {
+            val body = telemetry().apply {
+                this[40] = low.toByte()
+                this[41] = high.toByte()
+            }
+            val metrics = ProFormSportRlProtocol.decodeMessage(body) as ProFormSportRlProtocol.Telemetry
+            assertEquals(watts, requireNotNull(metrics.details).averageWatts)
+            assertEquals(MetricUpdate(watts.toDouble()), rowerMetricsUpdate(metrics).averageWatts)
+        }
+    }
+
     @Test fun decodesSessionStatesIncludingUnknownAndProFormIdle() {
         for ((code, expected) in listOf(
             1 to SessionState.IDLE,

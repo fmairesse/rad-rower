@@ -1,4 +1,4 @@
-const CACHE_NAME = "radrower-shell-v10";
+const CACHE_NAME = "radrower-shell-v11";
 const APP_SHELL = [
   "./index.html",
   "./styles.css",

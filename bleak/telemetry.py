@@ -40,7 +40,7 @@ def decode_message(body):
         if body[3] == 0x2E:
             values["time_s"] = u16(body, 21)
             values["calories"] = round(u32(body, 34) / CALORIES_SCALE, 2)
-            values["avg_watts"] = body[40]
+            values["avg_watts"] = u16(body, 40)
             values["paused_s"] = body[45]
             if values["watts"]:
                 values["cals_per_hour"] = round(CALS_HOUR_SLOPE * values["watts"] + CALS_HOUR_OFFSET)

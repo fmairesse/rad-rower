@@ -13,11 +13,12 @@ samples_csv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(samples_csv)
 
 
-def telemetry_frames(*, invalid=False, unavailable=False):
+def telemetry_frames(*, invalid=False, unavailable=False, average_watts=0):
     body = bytearray(50)
     body[:8] = bytes.fromhex("0104022e142e0202")
     body[10:14] = bytes([0x2c, 1, 0xd2, 4])
     body[21:23] = bytes([42, 0])
+    body[40:42] = average_watts.to_bytes(2, "little")
     if unavailable:
         body[10:18] = b"\xff" * 8
     body[-1] = (sum(body[4:-1]) + invalid) & 0xff
@@ -73,10 +74,19 @@ class SampleTests(unittest.TestCase):
         output = io.StringIO()
         with redirect_stdout(output):
             receiver = old_telemetry.Telemetry(False)
-            for frame in telemetry_frames():
+            for frame in telemetry_frames(average_watts=362):
                 receiver.feed(frame)
         self.assertIn("watts=300", output.getvalue())
         self.assertIn("distance_m=1234", output.getvalue())
+        self.assertIn("avg_watts=362", output.getvalue())
+
+    def test_decodes_average_power_as_little_endian_16_bit(self):
+        body = bytearray(50)
+        body[:8] = bytes.fromhex("0104022e142e0202")
+        for watts in (0, 255, 256, 362, 513):
+            with self.subTest(watts=watts):
+                body[40:42] = watts.to_bytes(2, "little")
+                self.assertEqual(samples_csv.decode_message(body)["avg_watts"], watts)
 
 
 class PollTests(unittest.IsolatedAsyncioTestCase):

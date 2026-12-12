@@ -362,14 +362,19 @@ Offsets du corps du message de 50 octets (`01 04 02 2e …`) :
 | 34-37 (u32 LE) | calories : valeur / 100 000 = kcal ; nulle en pause | **validé** : les 5 relevés de `session-2` hors pause (console 2, 6, 9, 11, 15 pour 1,8-2,0 ; 5,1-5,5 ; 8,9-9,1 ; 11,1-11,6 ; 14,4-14,6) sont reproduits à ±1 près (arrondi et décalage de lecture), les 2 autres tombent en pause ; l’intégrale de cals/hr sur le temps de marche égale à la valeur dans `session-3` (rapport 1,00) |
 | 10-11 (puissance) | cals/hr de la console = **3,2438 × watts + 174,66** | **validé** : 6 relevés de `session-3` (765, 820, 1378, 1326, 1229, 1106) reproduits à ±0,4 près, avec la puissance de l’octet 10 ; non calculé quand la puissance est 0 (console non relevée) |
 | 8-9 | niveau de résistance × 416 (1248, 2496, 4992 pour 3, 6, 12) ; cohérent avec l’octet 9 de la table de QZ | cohérent avec le décodage existant, relevés de niveau non faits |
-| 40 | puissance moyenne en W, sur le temps de marche | **fortement probable** : égale à la moyenne temporelle des octets 10 à ±3 W sur les sessions 2, 3 et 4 |
+| 40-41 (u16 LE) | puissance moyenne en W, sur le temps de marche | **User-validated in the web client on 2026-12-12** during rowing above 300 W; comparison method and precise values were not recorded. Earlier sessions matched time-weighted instantaneous power to ±3 W |
 | 45 | durée cumulée des pauses en s (le rameur se met en pause seul quand on arrête de ramer) | **probable** : 12 puis 24 s et 6 puis 12 s, pauses relevées dans les logs 2 et 4 |
 | 25 | état : 1, 2, 3, 4 comme avant ; vu **10** (0x0a) avant le start de `session-4`, juste au branchement, avec les restes d’une session précédente (temps 298 s sur 16 bits aux octets 30-31, calories ≈ 0,1) | **10 : hypothèse** : session arrêtée par le rameur après inactivité (voir ci-dessous) |
 | 17 | rythme cardiaque, en battements par minute | **validé par l’utilisateur le 2026-11-24** après affichage de l’octet brut dans l’application web ; méthode et conditions de comparaison non détaillées. La signification de 0 reste à établir |
 | 18 | rythme cardiaque moyen en bpm | **validé par l’utilisateur le 2026-11-30** après un essai avec l’affichage web ; méthode et conditions de comparaison non détaillées. La signification de 0 et le calcul exact de la moyenne restent à établir |
 | 19–20 | valaient 0 ou 1 dans les sessions antérieures, avec des changements liés à l’historique ; prennent d’autres valeurs dans `bleak-202611242259.log` | rôle inconnu ; les hypothèses initiales de simples drapeaux ne suffisent pas à expliquer le nouveau log |
 | 16, 38-39, 42 | constants sur 459 messages, 3 résistances différentes : `46` (70), `2c 01` (300), `b4` (180) | inconnu ; peut-être la configuration du rameur ou de l’utilisateur (hypothèse sans preuve) |
-| 14-15, 23-24, 28-29, 32-33, 37, 41, 43-44, 46-48 | toujours 0 sur 459 messages (les offsets 46-48 contiennent les coups et la cadence du 750R chez QZ) | inutilisés avec ce poll, ou jamais activés |
+| 14-15, 23-24, 28-29, 32-33, 37, 43-44, 46-48 | toujours 0 sur 459 messages (les offsets 46-48 contiennent les coups et la cadence du 750R chez QZ) | inutilisés avec ce poll, ou jamais activés |
+
+The web, Android and Bleak decoders read offsets 40–41 as little-endian average
+power. Byte 41 was zero in the earlier captures, which did not reveal the
+truncation caused by reading only byte 40. Existing Android workout values are
+not automatically corrected.
 
 L’application web affiche l’octet 17 sous « Heart rate » en bpm, y compris 0
 avec un avertissement, sans l’enregistrer dans les séances web ni l’exporter.
@@ -427,7 +432,7 @@ les compteurs produits avant/après un nouveau start.
 
 **En pause**, les octets de calories, distance, puissance et temps de marche
 (30) passent à 0 ou restent périmés dans le message, alors que la console les
-garde : seuls le temps (21, 26), la puissance moyenne (40), la durée de pause
+garde : seuls le temps (21, 26), la puissance moyenne (40-41), la durée de pause
 (45) et l’allure moyenne restent lisibles. Il faut donc intégrer les valeurs
 pendant la marche pour retrouver les calories ou la distance après une pause.
 

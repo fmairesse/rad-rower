@@ -143,7 +143,7 @@ export function decodeMessage(body) {
       Object.assign(values, {
         heartRateBpm: body[17], averageHeartRateBpm: body[18],
         sessionState: body[25], elapsedS: u16(body, 21),
-        caloriesKcal: u32(body, 34) / 100000, averageWatts: body[40], paused: body[45],
+        caloriesKcal: u32(body, 34) / 100000, averageWatts: u16(body, 40), paused: body[45],
         caloriesPerHour: powerW ? Math.round(3.2438 * powerW + 174.66) : null,
       });
     }

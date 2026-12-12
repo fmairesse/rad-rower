@@ -199,6 +199,8 @@ test("decodes offset DataViews, ignores invalid checksums and surfaces malformed
   body[12] = 42;
   body[17] = 85;
   body[18] = 84;
+  body[40] = 106;
+  body[41] = 1;
   body[49] = body.slice(4, -1).reduce((sum, byte) => sum + byte, 0) & 0xff;
   const header = Uint8Array.from([0xfe, 2, 50, 4, ...new Uint8Array(16)]);
   const frames = [
@@ -210,7 +212,7 @@ test("decodes offset DataViews, ignores invalid checksums and surfaces malformed
   frames.forEach((frame) => emit(f.notify, frame));
   assert.deepEqual(f.metrics, [{ powerW: 100, distanceM: 42, resistanceLevel: 2, sessionState: 0,
     heartRateBpm: 85, averageHeartRateBpm: 84, elapsedS: 0, caloriesKcal: 0,
-    averageWatts: 0, paused: 0, caloriesPerHour: 499 }]);
+    averageWatts: 362, paused: 0, caloriesPerHour: 499 }]);
   frames.at(-1)[15] ^= 1;
   frames.forEach((frame) => emit(f.notify, frame));
   assert.equal(f.metrics.length, 1);

@@ -176,6 +176,15 @@ test("decodes session telemetry and average pace using the Python offsets", () =
   assert.equal(decodeMotionFrame(frame).averagePace, 330);
 });
 
+test("decodes average power as a little-endian 16-bit value", () => {
+  const body = telemetryBody();
+  for (const [low, high, watts] of [[0, 0, 0], [255, 0, 255], [0, 1, 256], [106, 1, 362], [1, 2, 513]]) {
+    body[40] = low;
+    body[41] = high;
+    assert.equal(decodeMessage(body).averageWatts, watts);
+  }
+});
+
 test("handles alternate 33-byte pace messages and rejects unknown payloads", () => {
   const body = new Uint8Array(33);
   body.set([1, 4, 2, 0x1d, 0x14, 0x1d, 2, 2]);
