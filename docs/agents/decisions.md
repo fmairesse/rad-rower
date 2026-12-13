@@ -12,7 +12,11 @@ current implementation and tests; this list is a short index, not a specificatio
   level 1; Linux experiments preserve the raw value. This is a user-selected
   assumption, not a measurement.
 - **Local workout data:** Android uses Room; web uses IndexedDB. Recording stays
-  independent of remote export. See
+  independent of remote export. Android stores a sample row only on the first
+  sample, a session-state or resistance change, a power change, a distance step
+  of at least 5 m, or a stroke-count change on a power-less frame; other frames
+  fill the null fields of the previous row. Older workouts keep full samples.
+  See
   [`RadRowerDatabase.kt`](../../android/app/src/main/java/io/radrower/core/data/RadRowerDatabase.kt),
   [`WorkoutRecorder.kt`](../../android/app/src/main/java/io/radrower/workout/WorkoutRecorder.kt),
   [`sessions.js`](../../web/sessions.js), and their tests.

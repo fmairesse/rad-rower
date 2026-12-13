@@ -74,7 +74,7 @@ class RoomMigrationFixtureTest {
             assertEquals(Instant.ofEpochMilli(3_500), dao.segments(recordingId).single().endedAt)
 
             try {
-                dao.insertSample(
+                dao.upsertSample(
                     WorkoutSample(
                         workoutId = "missing-workout",
                         sequence = 0,

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.round
 
@@ -54,6 +55,11 @@ internal class WorkoutRecorder(
     private var cadenceTotalSpm = 0.0
     private var cadenceSampleCount = 0
 
+    // Last row written to the samples table for the current workout, and the last power and distance
+    // it carried. A new row is stored only when the telemetry moves away from them.
+    private var lastStoredSample: WorkoutSample? = null
+    private var lastStoredPowerW: Double? = null
+    private var lastStoredDistanceM: Double? = null
     init {
         scope.launch {
             try {
@@ -143,6 +149,11 @@ internal class WorkoutRecorder(
             }
         }
         val previous = current
+        if (previous == null) {
+            lastStoredSample = null
+            lastStoredPowerW = null
+            lastStoredDistanceM = null
+        }
         if (previous == null && state !in listOf(SessionState.IN_PROGRESS, SessionState.PAUSED)) {
             if (state != null) rowerState = state
             return
@@ -201,25 +212,6 @@ internal class WorkoutRecorder(
             onShortWorkout()
             return
         }
-        val next =
-            workout.copy(
-                endedAt = if (finished) event.timestamp else null,
-                status = if (finished) "completed" else "recording",
-                sampleCount = workout.sampleCount + 1,
-                distanceM = distanceM,
-                caloriesKcal = counter(event.metrics.caloriesKcal?.value, workout.caloriesKcal),
-                strokesCount = counter(event.metrics.strokesCount?.value, workout.strokesCount),
-                elapsedS = elapsedS,
-                averageCadenceSpm =
-                    if (nextCadenceSampleCount > 0) round2(nextCadenceTotalSpm / nextCadenceSampleCount) else null,
-                averagePowerW = metric(event.metrics.averageWatts?.value) ?: workout.averagePowerW,
-                averagePaceSPer500M =
-                    metric(event.metrics.averagePace?.value) ?: workout.averagePaceSPer500M,
-                caloriesPerHour = metric(event.metrics.caloriesPerHour?.value) ?: workout.caloriesPerHour,
-                averageHeartRateBpm =
-                    event.metrics.averageHeartRateBpm?.value?.takeIf { it > 0 } ?: workout.averageHeartRateBpm,
-                averageSpeedKmh = if (hasAverage) round2(distanceM / elapsedS * 3.6) else null,
-            )
         val sample = WorkoutSample(
             workoutId = workout.id,
             sequence = workout.sampleCount,
@@ -236,6 +228,30 @@ internal class WorkoutRecorder(
             speedKmh = metric(event.metrics.speedKmh?.value),
             heartBeatBpm = event.metrics.heartRateBpm?.value?.takeIf { it > 0 },
         )
+        val lastStored = lastStoredSample
+        val newRow = needsNewRow(sample, lastStored)
+        // A sample that adds no row only completes the empty fields of the last stored one.
+        val rowToWrite =
+            if (newRow) sample else lastStored?.fillMissingFrom(sample)?.takeIf { it != lastStored }
+        val next =
+            workout.copy(
+                endedAt = if (finished) event.timestamp else null,
+                status = if (finished) "completed" else "recording",
+                sampleCount = if (newRow) workout.sampleCount + 1 else workout.sampleCount,
+                distanceM = distanceM,
+                caloriesKcal = counter(event.metrics.caloriesKcal?.value, workout.caloriesKcal),
+                strokesCount = counter(event.metrics.strokesCount?.value, workout.strokesCount),
+                elapsedS = elapsedS,
+                averageCadenceSpm =
+                    if (nextCadenceSampleCount > 0) round2(nextCadenceTotalSpm / nextCadenceSampleCount) else null,
+                averagePowerW = metric(event.metrics.averageWatts?.value) ?: workout.averagePowerW,
+                averagePaceSPer500M =
+                    metric(event.metrics.averagePace?.value) ?: workout.averagePaceSPer500M,
+                caloriesPerHour = metric(event.metrics.caloriesPerHour?.value) ?: workout.caloriesPerHour,
+                averageHeartRateBpm =
+                    event.metrics.averageHeartRateBpm?.value?.takeIf { it > 0 } ?: workout.averageHeartRateBpm,
+                averageSpeedKmh = if (hasAverage) round2(distanceM / elapsedS * 3.6) else null,
+            )
         val segmentType = when (sampleState) {
             SessionState.IN_PROGRESS -> "rowing"
             SessionState.PAUSED -> "pause"
@@ -258,7 +274,12 @@ internal class WorkoutRecorder(
             )
             segmentChanges += nextSegment
         }
-        dao.save(next, sample, segmentChanges)
+        dao.save(next, rowToWrite, segmentChanges)
+        if (rowToWrite != null) {
+            lastStoredSample = rowToWrite
+            rowToWrite.powerW?.let { lastStoredPowerW = it }
+            rowToWrite.distanceM?.let { lastStoredDistanceM = it }
+        }
         cadenceTotalSpm = nextCadenceTotalSpm
         cadenceSampleCount = nextCadenceSampleCount
         lastSavedSampleAt = if (finished) null else event.timestamp
@@ -341,5 +362,36 @@ internal class WorkoutRecorder(
         segmentSequence = -1
     }
 
+    private fun needsNewRow(sample: WorkoutSample, last: WorkoutSample?): Boolean {
+        if (last == null ||
+            sample.sessionState != last.sessionState ||
+            sample.resistanceLevel != last.resistanceLevel
+        ) {
+            return true
+        }
+        val power = sample.powerW
+            ?: return sample.strokesCount != null && sample.strokesCount != last.strokesCount
+        val distance = sample.distanceM
+        val lastDistance = lastStoredDistanceM
+        return power != lastStoredPowerW ||
+            (distance != null && (lastDistance == null || abs(distance - lastDistance) >= MIN_DISTANCE_STEP_M))
+    }
+
+    private fun WorkoutSample.fillMissingFrom(other: WorkoutSample) = copy(
+        powerW = powerW ?: other.powerW,
+        distanceM = distanceM ?: other.distanceM,
+        elapsedS = elapsedS ?: other.elapsedS,
+        caloriesKcal = caloriesKcal ?: other.caloriesKcal,
+        strokesCount = strokesCount ?: other.strokesCount,
+        cadenceSpm = cadenceSpm ?: other.cadenceSpm,
+        paceSPer500M = paceSPer500M ?: other.paceSPer500M,
+        speedKmh = speedKmh ?: other.speedKmh,
+        heartBeatBpm = heartBeatBpm ?: other.heartBeatBpm,
+    )
+
     private fun round2(value: Double): Double = round(value * 100) / 100
+
+    private companion object {
+        const val MIN_DISTANCE_STEP_M = 5.0
+    }
 }

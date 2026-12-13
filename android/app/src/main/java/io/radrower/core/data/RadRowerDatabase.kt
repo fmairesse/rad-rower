@@ -7,7 +7,6 @@ import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
-import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
@@ -111,8 +110,9 @@ internal abstract class WorkoutDao {
     @Upsert
     abstract suspend fun upsertWorkout(workout: Workout)
 
-    @Insert
-    abstract suspend fun insertSample(sample: WorkoutSample)
+    /** Inserts a sample, or replaces the stored one with the same workout and sequence. */
+    @Upsert
+    abstract suspend fun upsertSample(sample: WorkoutSample)
 
     @Upsert
     abstract suspend fun upsertSegment(segment: Segment)
@@ -120,7 +120,7 @@ internal abstract class WorkoutDao {
     @Transaction
     open suspend fun save(workout: Workout, sample: WorkoutSample?, segments: List<Segment> = emptyList()) {
         upsertWorkout(workout)
-        if (sample != null) insertSample(sample)
+        if (sample != null) upsertSample(sample)
         segments.forEach { upsertSegment(it) }
     }
 

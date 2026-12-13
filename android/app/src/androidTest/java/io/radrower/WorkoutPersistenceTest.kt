@@ -194,9 +194,9 @@ class WorkoutPersistenceTest {
         assertEquals(800.0, workout.caloriesPerHour!!, 0.0)
         assertEquals(121, workout.averageHeartRateBpm)
         val samples = dao.samples(workout.id)
-        assertEquals(6, samples.size)
+        assertEquals(5, samples.size)
         assertEquals(samples.size, workout.sampleCount)
-        assertEquals((0..5).toList(), samples.map { it.sequence })
+        assertEquals((0..4).toList(), samples.map { it.sequence })
         assertEquals(120.0, samples[1].powerW!!, 0.0)
         assertEquals(24.0, samples[1].cadenceSpm!!, 0.0)
         assertTrue(samples.all { it.resistanceLevel == 1 })
@@ -557,7 +557,7 @@ class WorkoutPersistenceTest {
         assertEquals(listOf(validSegment), dao.segments(valid.id))
         assertEquals(listOf(missingSegment), dao.segments(missing.id))
 
-        dao.insertSample(WorkoutSample(missing.id, 0, instant(250), SessionState.IN_PROGRESS.code, resistanceLevel = 1))
+        dao.upsertSample(WorkoutSample(missing.id, 0, instant(250), SessionState.IN_PROGRESS.code, resistanceLevel = 1))
         dao.recoverInterrupted()
         assertEquals(instant(150), dao.workout(valid.id)!!.endedAt)
         assertEquals(instant(250), dao.workout(missing.id)!!.endedAt)
@@ -569,11 +569,11 @@ class WorkoutPersistenceTest {
         var now = 1_700_000_000_000L
         val recorder = WorkoutRecorder(dao, scope, clock = { now })
         recorder.recordMetrics("sessionState" to 1)
-        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 60, "distanceM" to 100)
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 60, "distanceM" to 100, "powerW" to 100)
         now += 1_000
         recorder.pauseForReconnect()
         now += 5_000
-        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 66, "distanceM" to 110)
+        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 66, "distanceM" to 110, "powerW" to 110)
         now += 1_000
         recorder.finish(completed = true)
 
@@ -755,7 +755,7 @@ class WorkoutPersistenceTest {
         val failingDao = object : WorkoutDao() {
             @Volatile var failWrites = false
             override suspend fun upsertWorkout(workout: Workout) = dao.upsertWorkout(workout)
-            override suspend fun insertSample(sample: WorkoutSample) = dao.insertSample(sample)
+            override suspend fun upsertSample(sample: WorkoutSample) = dao.upsertSample(sample)
             override suspend fun upsertSegment(segment: Segment) = dao.upsertSegment(segment)
             override fun observeWorkouts() = dao.observeWorkouts()
             override fun observeSummary() = dao.observeSummary()
@@ -778,7 +778,9 @@ class WorkoutPersistenceTest {
         }
         var now = 1_700_000_000_000L
         val recorder = WorkoutRecorder(failingDao, scope, clock = { now })
-        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 0, "distanceM" to 10, "cadenceSpm" to 10)
+        recorder.recordMetrics(
+            "sessionState" to 2, "elapsedS" to 0, "distanceM" to 10, "cadenceSpm" to 10, "powerW" to 100,
+        )
         waitUntil { dao.workouts().isNotEmpty() }
         now += 1_000
         recorder.pauseForReconnect()
@@ -786,12 +788,16 @@ class WorkoutPersistenceTest {
         waitUntil { dao.segments(workout.id).single().endedAt != null }
         now += 1_000
         failingDao.failWrites = true
-        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 70, "distanceM" to 20, "cadenceSpm" to 100)
+        recorder.recordMetrics(
+            "sessionState" to 2, "elapsedS" to 70, "distanceM" to 20, "cadenceSpm" to 100, "powerW" to 150,
+        )
         val message = withTimeout(10_000.milliseconds) { recorder.error.first { it != null } }
         assertTrue(requireNotNull(message).contains("Workout storage failed"))
         failingDao.failWrites = false
         now += 1_000
-        recorder.recordMetrics("sessionState" to 2, "elapsedS" to 71, "distanceM" to 21, "cadenceSpm" to 30)
+        recorder.recordMetrics(
+            "sessionState" to 2, "elapsedS" to 71, "distanceM" to 21, "cadenceSpm" to 30, "powerW" to 160,
+        )
         now += 1_000
         recorder.finish(completed = true)
         assertEquals(listOf(10.0, 21.0), dao.samples(workout.id).map { it.distanceM })
