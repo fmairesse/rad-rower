@@ -59,7 +59,6 @@ internal fun RowerScreen(
 ) {
     val state = screenState.rower
     val sessionState = screenState.sessionState
-    val regularityGraphState = screenState.regularityGraph
     val connected = screenState.connected
     val ready = screenState.ready
     val showOverlay = screenState.showOverlay
@@ -69,7 +68,6 @@ internal fun RowerScreen(
     val bluetoothEnabled = screenState.availability.enabled
     val bluetoothAvailable = screenState.availability.available
     var confirmingStop by rememberSaveable { mutableStateOf(false) }
-    var showStrokesGraph by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(showOverlay) {
         if (!showOverlay) confirmingStop = false
     }
@@ -137,10 +135,7 @@ internal fun RowerScreen(
                     modifier = Modifier.fillMaxWidth().testTag("dashboardGrid"),
                 )
                 WorkoutGraphs(
-                    regularityGraphState = regularityGraphState,
                     strokesGraphState = strokesGraphState,
-                    showStrokesGraph = showStrokesGraph,
-                    onSwitchGraph = { showStrokesGraph = !showStrokesGraph },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             }
@@ -171,43 +166,19 @@ internal fun RowerScreen(
 
 @Composable
 private fun WorkoutGraphs(
-    regularityGraphState: RegularityGraphState,
     strokesGraphState: Flow<StrokesGraphState>,
-    showStrokesGraph: Boolean,
-    onSwitchGraph: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier) {
-        if (showStrokesGraph) {
-            val state by strokesGraphState.collectAsStateWithLifecycle(initialValue = null)
-            if (state == null) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            } else {
-                StrokesGraph(
-                    timeAxisSeconds = STROKES_GRAPH_TIME_AXIS_SECONDS,
-                    initialMaxPowerWatts = STROKES_GRAPH_INITIAL_MAX_POWER_WATTS,
-                    state = requireNotNull(state),
-                    modifier = Modifier.matchParentSize().testTag("strokesGraph"),
-                )
-            }
+        val state by strokesGraphState.collectAsStateWithLifecycle(initialValue = null)
+        if (state == null) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         } else {
-            RegularityGraph(
-                value = regularityGraphState.value,
-                labelX = "+50% spm",
-                labelY = "+50% W",
-                modifier = Modifier.matchParentSize().testTag("regularityGraph"),
-            )
-        }
-        FilledTonalIconButton(
-            onClick = onSwitchGraph,
-            shape = CircleShape,
-            modifier = Modifier.align(Alignment.TopEnd).size(56.dp).testTag("switchGraph"),
-        ) {
-            Icon(
-                painter = painterResource(
-                    if (showStrokesGraph) R.drawable.ic_regularity_graph else R.drawable.ic_strokes_graph,
-                ),
-                contentDescription = if (showStrokesGraph) "Show regularity graph" else "Show stroke graph",
+            StrokesGraph(
+                timeAxisSeconds = STROKES_GRAPH_TIME_AXIS_SECONDS,
+                initialMaxPowerWatts = STROKES_GRAPH_INITIAL_MAX_POWER_WATTS,
+                state = requireNotNull(state),
+                modifier = Modifier.matchParentSize().testTag("strokesGraph"),
             )
         }
     }
@@ -228,7 +199,6 @@ private fun RowerScreenPreview(
     permissionGranted: Boolean = true,
     bluetoothEnabled: Boolean = true,
     bluetoothAvailable: Boolean = true,
-    regularityGraph: RegularityGraphState = RegularityGraphState(),
     state: (Long) -> RowerUiState,
 ) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -244,7 +214,6 @@ private fun RowerScreenPreview(
                 state(now),
                 BluetoothAvailability(permissionGranted, bluetoothEnabled, bluetoothAvailable),
                 now,
-                regularityGraph = regularityGraph,
             ),
             strokesGraphState = remember { flowOf(StrokesGraphState(STROKES_GRAPH_TIME_AXIS_SECONDS)) },
             onPermission = {},
@@ -266,10 +235,7 @@ private fun WorkoutStrokesGraphPreview() {
     }
     RadRowerTheme {
         WorkoutGraphs(
-            regularityGraphState = RegularityGraphState(),
             strokesGraphState = state,
-            showStrokesGraph = true,
-            onSwitchGraph = {},
             modifier = Modifier.size(width = 320.dp, height = 180.dp),
         )
     }
@@ -344,7 +310,7 @@ private fun RowerIdlePreview() {
 @Preview(name = "In progress - compact", group = "Session", widthDp = 360, heightDp = 640)
 @Composable
 private fun RowerInProgressPreview() {
-    RowerScreenPreview(regularityGraph = RegularityGraphState(Offset(0.35f, -0.5f))) { now ->
+    RowerScreenPreview { now ->
         previewSession(now, SessionState.IN_PROGRESS).copy(
             readings =
                 RowerReadings(
@@ -368,7 +334,7 @@ private fun RowerInProgressPreview() {
     }
 }
 
-@Preview(name = "Regularity graph without data", group = "Metrics")
+@Preview(name = "Graph without data", group = "Metrics")
 @Composable
 private fun RowerGraphWithoutDataPreview() {
     RowerScreenPreview { now -> previewSession(now, SessionState.IN_PROGRESS) }

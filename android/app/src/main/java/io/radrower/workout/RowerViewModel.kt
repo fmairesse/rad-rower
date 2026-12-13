@@ -62,7 +62,6 @@ internal data class WorkoutScreenState(
     val showOverlay: Boolean,
     val canPause: Boolean,
     val control: WorkoutControlState,
-    val regularityGraph: RegularityGraphState,
 )
 
 internal fun workoutScreenState(
@@ -70,7 +69,6 @@ internal fun workoutScreenState(
     availability: BluetoothAvailability,
     now: Long,
     control: WorkoutControlState = WorkoutControlState(),
-    regularityGraph: RegularityGraphState = RegularityGraphState(),
 ): WorkoutScreenState {
     val session = rower.sessionState(now)
     val connected =
@@ -90,7 +88,6 @@ internal fun workoutScreenState(
                 control.pending != null,
         canPause = ready && session == SessionState.IN_PROGRESS,
         control = control,
-        regularityGraph = regularityGraph,
     )
 }
 
@@ -102,7 +99,6 @@ internal class RowerViewModel(
     val rowerState = rower.state
     private val availability = MutableStateFlow(BluetoothAvailability())
     private val control = MutableStateFlow(WorkoutControlState())
-    private val regularityGraph = RegularityGraphViewModel(rowerState, viewModelScope, now)
     val strokesGraphState by lazy {
         StrokesGraphViewModel(rowerState, viewModelScope, now, STROKES_GRAPH_TIME_AXIS_SECONDS).state
     }
@@ -114,12 +110,12 @@ internal class RowerViewModel(
             }
         }
     val workoutState =
-        combine(rowerState, availability, control, ticks, regularityGraph.state) { rower, available, command, time, graph ->
-            workoutScreenState(rower, available, time, command, graph)
+        combine(rowerState, availability, control, ticks) { rower, available, command, time ->
+            workoutScreenState(rower, available, time, command)
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
-            workoutScreenState(rowerState.value, availability.value, now(), control.value, regularityGraph.state.value),
+            workoutScreenState(rowerState.value, availability.value, now(), control.value),
         )
 
     fun updateBluetoothAvailability(
