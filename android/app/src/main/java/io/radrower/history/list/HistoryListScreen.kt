@@ -43,12 +43,12 @@ internal fun HistoryListScreen(
     exportMessage: String? = null,
     exportEnabled: Boolean = true,
     onExportEnabledChange: (Boolean) -> Unit = {},
-    onDeleteWorkout: (String) -> Unit,
+    onDeleteWorkout: (Long) -> Unit,
     deleteError: String? = null,
 ) {
     val history = workouts?.filter { it.status != "recording" }
-    var selectedWorkoutId by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedWorkout = history?.find { it.id == selectedWorkoutId }
+    var selectedWorkoutId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val selectedWorkout = history?.find { it.localId == selectedWorkoutId }
     if (selectedWorkout != null) {
         val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
             .format(Date.from(selectedWorkout.startedAt))
@@ -59,7 +59,7 @@ internal fun HistoryListScreen(
             confirmButton = {
                 TextButton(onClick = {
                     selectedWorkoutId = null
-                    onDeleteWorkout(selectedWorkout.id)
+                    onDeleteWorkout(selectedWorkout.localId)
                 }) { Text("Delete") }
             },
             dismissButton = {
@@ -101,8 +101,8 @@ internal fun HistoryListScreen(
                 }
             }
             if (history != null) {
-                items(history, key = { it.id }) { workout ->
-                    WorkoutHistoryItem(workout, onDelete = { selectedWorkoutId = workout.id })
+                items(history, key = { it.localId }) { workout ->
+                    WorkoutHistoryItem(workout, onDelete = { selectedWorkoutId = workout.localId })
                 }
             }
         }
@@ -123,7 +123,7 @@ private fun WorkoutHistoryItem(workout: Workout, onDelete: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(date, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                IconButton(onClick = onDelete, modifier = Modifier.testTag("deleteWorkout:${workout.id}")) {
+                IconButton(onClick = onDelete, modifier = Modifier.testTag("deleteWorkout:${workout.localId}")) {
                     Icon(painterResource(R.drawable.ic_delete), contentDescription = "Delete workout")
                 }
             }

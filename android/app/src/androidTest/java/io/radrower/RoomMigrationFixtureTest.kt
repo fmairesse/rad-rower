@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.data.MIGRATION_1_2
 import io.radrower.core.data.MIGRATION_2_3
+import io.radrower.core.data.MIGRATION_3_4
 import io.radrower.core.data.RadRowerDatabase
 import io.radrower.core.data.WorkoutSample
 import java.time.Instant
@@ -28,14 +29,16 @@ class RoomMigrationFixtureTest {
         context.deleteDatabase(databaseName)
         val database = Room.databaseBuilder(context, RadRowerDatabase::class.java, databaseName)
             .createFromAsset("migrated-room-v1.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
         try {
             val dao = database.workouts()
-            val completedId = "00000000-0000-4000-8000-000000000001"
-            val recordingId = "00000000-0000-4000-8000-000000000002"
+            val completedId = 1L
+            val recordingId = 2L
             val completed = requireNotNull(dao.workout(completedId))
             val recording = requireNotNull(dao.workout(recordingId))
+            assertEquals("00000000-0000-4000-8000-000000000001", completed.remoteId)
+            assertEquals("00000000-0000-4000-8000-000000000002", recording.remoteId)
 
             assertEquals(Instant.ofEpochMilli(1_000), completed.startedAt)
             assertEquals(Instant.ofEpochMilli(2_000), completed.endedAt)
@@ -56,6 +59,7 @@ class RoomMigrationFixtureTest {
             assertEquals(3, completedSample.resistanceLevel)
             assertEquals(completedId, completedSample.workoutId)
             val completedSegment = dao.segments(completedId).single()
+            assertEquals(completedId, completedSegment.workoutId)
             assertEquals("rowing", completedSegment.type)
             assertEquals(Instant.ofEpochMilli(1_000), completedSegment.startedAt)
             assertEquals(Instant.ofEpochMilli(2_000), completedSegment.endedAt)
@@ -64,6 +68,7 @@ class RoomMigrationFixtureTest {
             assertEquals(recordingId, recordingSample.workoutId)
             assertEquals(Instant.ofEpochMilli(3_500), recordingSample.timestamp)
             val recordingSegment = dao.segments(recordingId).single()
+            assertEquals(recordingId, recordingSegment.workoutId)
             assertEquals("rowing", recordingSegment.type)
             assertEquals(Instant.ofEpochMilli(3_000), recordingSegment.startedAt)
             assertNull(recordingSegment.endedAt)
@@ -76,7 +81,7 @@ class RoomMigrationFixtureTest {
             try {
                 dao.upsertSample(
                     WorkoutSample(
-                        workoutId = "missing-workout",
+                        workoutId = 999L,
                         sequence = 0,
                         timestamp = Instant.ofEpochMilli(4_000),
                         sessionState = SessionState.IDLE.code,

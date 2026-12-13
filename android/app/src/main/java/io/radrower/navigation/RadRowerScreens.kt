@@ -61,7 +61,7 @@ internal fun RadRowerScreens(
     exportMessage: String? = null,
     exportEnabled: Boolean = true,
     onExportEnabledChange: (Boolean) -> Unit = {},
-    onDeleteWorkout: (String) -> Unit,
+    onDeleteWorkout: (Long) -> Unit,
     deleteError: String? = null,
 ) {
     var screen by rememberSaveable { mutableStateOf(RadRowerScreen.HOME) }

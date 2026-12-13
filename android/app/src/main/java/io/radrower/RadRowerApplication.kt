@@ -21,7 +21,7 @@ internal class RadRowerApplication : Application() {
         ExportSettings(
             getSharedPreferences("workout_export", MODE_PRIVATE),
             enqueuePending = {
-                database.workouts().pendingExports().forEach { ExportWorker.enqueue(this, it.id) }
+                database.workouts().pendingExports().forEach { ExportWorker.enqueue(this, it.localId) }
             },
             cancelPending = {
                 WorkManager.getInstance(this)

@@ -16,7 +16,9 @@ current implementation and tests; this list is a short index, not a specificatio
   sample, a session-state or resistance change, a power change, a distance step
   of at least 5 m, or a stroke-count change on a power-less frame; other frames
   fill the null fields of the previous row. Older workouts keep full samples.
-  See
+  Android workouts have an integer `localId` (max+1, primary key referenced by
+  samples and segments) and a UUID `remoteId` that only remote exports use,
+  such as Health Connect client record ids. See
   [`RadRowerDatabase.kt`](../../android/app/src/main/java/io/radrower/core/data/RadRowerDatabase.kt),
   [`WorkoutRecorder.kt`](../../android/app/src/main/java/io/radrower/workout/WorkoutRecorder.kt),
   [`sessions.js`](../../web/sessions.js), and their tests.
@@ -26,8 +28,9 @@ current implementation and tests; this list is a short index, not a specificatio
   and
   [`RowerTracking.kt`](../../android/app/src/main/java/io/radrower/workout/RowerTracking.kt);
   validate lifecycle behavior on a device.
-- **Android database:** Room version 3 migrates version 2 without the redundant
-  samples workout ID index. The version 1 migration supports the committed
+- **Android database:** Room version 4 re-keys samples and segments on the
+  integer workout `localId`; version 3 dropped the redundant samples workout ID
+  index. The version 1 migration supports the committed
   schema and the later version 1 schema already matching version 2. Other
   version 1 identities are rejected; there is no destructive migration
   fallback. Never clear or replace user data automatically.

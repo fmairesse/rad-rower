@@ -21,8 +21,8 @@ import java.util.concurrent.TimeUnit
 
 class ExportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val id = inputData.getString(WORKOUT_ID)
-        if (id == null) {
+        val id = inputData.getLong(WORKOUT_ID, NO_ID)
+        if (id == NO_ID) {
             Log.e(TAG, "Cannot export a workout without an ID")
             return Result.failure()
         }
@@ -51,9 +51,10 @@ class ExportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     companion object {
         private const val TAG = "ExportWorker"
-        private const val WORKOUT_ID = "workoutId"
+        private const val WORKOUT_ID = "localId"
+        private const val NO_ID = -1L
 
-        fun enqueue(context: Context, id: String) {
+        fun enqueue(context: Context, id: Long) {
             val request = OneTimeWorkRequestBuilder<ExportWorker>()
                 .setInputData(workDataOf(WORKOUT_ID to id))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
@@ -65,7 +66,7 @@ class ExportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
         internal suspend fun exportPendingWorkout(
             dao: WorkoutDao,
-            id: String,
+            id: Long,
             write: suspend (Workout, List<WorkoutSample>, List<Segment>) -> Boolean,
         ): Boolean {
             val workout = dao.workout(id) ?: return false

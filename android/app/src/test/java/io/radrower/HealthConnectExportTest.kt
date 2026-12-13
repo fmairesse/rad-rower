@@ -25,7 +25,7 @@ class HealthConnectExportTest {
     private val start = 1_700_000_000_000L
 
     private fun workout(distanceM: Double? = 1_234.0) = Workout(
-        id = "workout",
+        localId = 1L, remoteId = "workout",
         startedAt = instant(0),
         endedAt = instant(10_000),
         status = "completed",
@@ -44,7 +44,7 @@ class HealthConnectExportTest {
         powerW: Double? = null,
         speedKmh: Double? = null,
         heartBeatBpm: Int? = null,
-        id: String = "workout",
+        id: Long = 1L,
     ) = WorkoutSample(
         workoutId = id,
         sequence = sequence,
@@ -162,7 +162,7 @@ class HealthConnectExportTest {
             sample(3, 3_000, powerW = 150.0, sessionState = SessionState.PAUSED.code),
             sample(4, 3_500, powerW = Double.NaN),
             sample(5, 3_600, powerW = -1.0),
-            sample(6, 3_700, powerW = 150.0, id = "other"),
+            sample(6, 3_700, powerW = 150.0, id = 2L),
             sample(7, 3_800),
             sample(8, 3_900, powerW = 100.0),
             sample(9, 4_000, powerW = 200.0),
@@ -228,7 +228,7 @@ class HealthConnectExportTest {
             sample(4, 10_001, speedKmh = 25.2),
             sample(5, 3_000, speedKmh = Double.NaN),
             sample(6, 4_000, speedKmh = -1.0),
-            sample(7, 5_000, speedKmh = 72.0, id = "other"),
+            sample(7, 5_000, speedKmh = 72.0, id = 2L),
         )
 
         val records = HealthConnectExport.records(workout, samples)
@@ -351,7 +351,7 @@ class HealthConnectExportTest {
     @Test
     fun omitsZeroDurationSegmentsButRejectsInvalidSegments() {
         val workout = Workout(
-            id = "test",
+            localId = 1L, remoteId = "test",
             startedAt = Instant.ofEpochMilli(100),
             endedAt = Instant.ofEpochMilli(300),
             status = "completed",
@@ -360,18 +360,18 @@ class HealthConnectExportTest {
         val session = HealthConnectExport.records(
             workout,
             segments = listOf(
-                Segment("test", 0, "rowing", Instant.ofEpochMilli(100), Instant.ofEpochMilli(200)),
-                Segment("test", 1, "pause", Instant.ofEpochMilli(200), Instant.ofEpochMilli(200)),
-                Segment("test", 2, "rowing", Instant.ofEpochMilli(200), Instant.ofEpochMilli(300)),
+                Segment(1L, 0, "rowing", Instant.ofEpochMilli(100), Instant.ofEpochMilli(200)),
+                Segment(1L, 1, "pause", Instant.ofEpochMilli(200), Instant.ofEpochMilli(200)),
+                Segment(1L, 2, "rowing", Instant.ofEpochMilli(200), Instant.ofEpochMilli(300)),
             ),
         ).filterIsInstance<ExerciseSessionRecord>().single()
         assertEquals(2, session.segments.size)
         listOf(
-            Segment("other", 0, "rowing", Instant.ofEpochMilli(100), Instant.ofEpochMilli(200)),
-            Segment("test", 0, "rowing", Instant.ofEpochMilli(100), null),
-            Segment("test", 0, "rowing", Instant.ofEpochMilli(99), Instant.ofEpochMilli(200)),
-            Segment("test", 0, "rowing", Instant.ofEpochMilli(200), Instant.ofEpochMilli(301)),
-            Segment("test", 0, "unknown", Instant.ofEpochMilli(100), Instant.ofEpochMilli(200)),
+            Segment(2L, 0, "rowing", Instant.ofEpochMilli(100), Instant.ofEpochMilli(200)),
+            Segment(1L, 0, "rowing", Instant.ofEpochMilli(100), null),
+            Segment(1L, 0, "rowing", Instant.ofEpochMilli(99), Instant.ofEpochMilli(200)),
+            Segment(1L, 0, "rowing", Instant.ofEpochMilli(200), Instant.ofEpochMilli(301)),
+            Segment(1L, 0, "unknown", Instant.ofEpochMilli(100), Instant.ofEpochMilli(200)),
         ).forEach { segment ->
             try {
                 HealthConnectExport.records(workout, segments = listOf(segment))

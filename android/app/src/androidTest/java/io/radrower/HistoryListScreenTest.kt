@@ -61,7 +61,7 @@ class HistoryListScreenTest {
         id: String,
         timestamp: Long = 1_700_000_000_000,
     ) = Workout(
-        id = id,
+        localId = when (id) { "one" -> 1L; "two" -> 2L; "active" -> 3L; else -> id.hashCode().toLong() }, remoteId = id,
         startedAt = Instant.ofEpochMilli(timestamp),
         endedAt = Instant.ofEpochMilli(timestamp + 3_723_000),
         status = "completed",
@@ -121,7 +121,7 @@ class HistoryListScreenTest {
         exportMessage: String? = null,
         exportEnabled: Boolean = true,
         onExportEnabledChange: (Boolean) -> Unit = {},
-        onDeleteWorkout: (String) -> Unit,
+        onDeleteWorkout: (Long) -> Unit,
         deleteError: String? = null,
     ) {
         val now = SystemClock.elapsedRealtime()
@@ -679,30 +679,30 @@ class HistoryListScreenTest {
 
     @Test fun deletionRequiresConfirmationAndTargetsSelectedWorkout() {
         var workouts by mutableStateOf(listOf(workout("one"), workout("two", 1_600_000_000_000)))
-        val deleted = mutableListOf<String>()
+        val deleted = mutableListOf<Long>()
         compose.setContent {
             HistoryListScreen(workouts, null, onDeleteWorkout = { id ->
                 deleted += id
-                workouts = workouts.filterNot { it.id == id }
+                workouts = workouts.filterNot { it.localId == id }
             })
         }
-        compose.onNodeWithTag("deleteWorkout:two").performScrollTo().performClick()
+        compose.onNodeWithTag("deleteWorkout:2").performScrollTo().performClick()
         compose.onNodeWithText("Delete workout?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle { org.junit.Assert.assertTrue(deleted.isEmpty()) }
-        compose.onNodeWithTag("deleteWorkout:two").performClick()
+        compose.onNodeWithTag("deleteWorkout:2").performClick()
         compose.onNodeWithText("Delete").performClick()
-        compose.runOnIdle { org.junit.Assert.assertEquals(listOf("two"), deleted) }
-        compose.onNodeWithTag("deleteWorkout:two").assertDoesNotExist()
-        compose.onNodeWithTag("deleteWorkout:one").assertExists()
+        compose.runOnIdle { org.junit.Assert.assertEquals(listOf(2L), deleted) }
+        compose.onNodeWithTag("deleteWorkout:2").assertDoesNotExist()
+        compose.onNodeWithTag("deleteWorkout:1").assertExists()
     }
 
     @Test fun recordingWorkoutsAreHiddenFromHistory() {
         var workouts by mutableStateOf(listOf(workout("active").copy(status = "recording")))
         compose.setContent { HistoryListScreen(workouts, null, onDeleteWorkout = {}) }
         compose.onNodeWithText("No workouts saved yet.").assertIsDisplayed()
-        compose.onNodeWithTag("deleteWorkout:active").assertDoesNotExist()
+        compose.onNodeWithTag("deleteWorkout:3").assertDoesNotExist()
         compose.runOnIdle { workouts = listOf(workout("active")) }
-        compose.onNodeWithTag("deleteWorkout:active").assertIsDisplayed()
+        compose.onNodeWithTag("deleteWorkout:3").assertIsDisplayed()
     }
 }

@@ -20,9 +20,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
-@Entity(tableName = "workouts")
+@Entity(tableName = "workouts", indices = [Index("remoteId", unique = true)])
 internal data class Workout(
-    @PrimaryKey val id: String,
+    @PrimaryKey val localId: Long,
+    /** Stable identifier shared with remote systems such as Health Connect. */
+    val remoteId: String,
     @ColumnInfo(name = "startedAtEpochMs") val startedAt: Instant,
     @ColumnInfo(name = "endedAtEpochMs") val endedAt: Instant? = null,
     val status: String = "recording",
@@ -53,13 +55,13 @@ internal data class WorkoutSummary(
     primaryKeys = ["workoutId", "sequence"],
     foreignKeys = [ForeignKey(
         entity = Workout::class,
-        parentColumns = ["id"],
+        parentColumns = ["localId"],
         childColumns = ["workoutId"],
         onDelete = ForeignKey.CASCADE,
     )],
 )
 internal data class WorkoutSample(
-    val workoutId: String,
+    val workoutId: Long,
     val sequence: Int,
     @ColumnInfo(name = "timestampEpochMs") val timestamp: Instant,
     val sessionState: Int,
@@ -80,14 +82,14 @@ internal data class WorkoutSample(
     primaryKeys = ["workoutId", "sequence"],
     foreignKeys = [ForeignKey(
         entity = Workout::class,
-        parentColumns = ["id"],
+        parentColumns = ["localId"],
         childColumns = ["workoutId"],
         onDelete = ForeignKey.CASCADE,
     )],
     indices = [Index("workoutId")],
 )
 internal data class Segment(
-    val workoutId: String,
+    val workoutId: Long,
     val sequence: Int,
     val type: String,
     @ColumnInfo(name = "startedAtEpochMs") val startedAt: Instant,
@@ -139,14 +141,17 @@ internal abstract class WorkoutDao {
     @Query("SELECT * FROM workouts ORDER BY startedAtEpochMs DESC")
     abstract suspend fun workouts(): List<Workout>
 
-    @Query("SELECT * FROM workouts WHERE id = :id")
-    abstract suspend fun workout(id: String): Workout?
+    @Query("SELECT COALESCE(MAX(localId), 0) + 1 FROM workouts")
+    abstract suspend fun nextLocalId(): Long
 
-    @Query("DELETE FROM workouts WHERE id = :id")
-    abstract suspend fun deleteWorkout(id: String): Int
+    @Query("SELECT * FROM workouts WHERE localId = :id")
+    abstract suspend fun workout(id: Long): Workout?
 
-    @Query("DELETE FROM workouts WHERE id = :id AND status != 'recording'")
-    abstract suspend fun deleteHistoryWorkout(id: String): Int
+    @Query("DELETE FROM workouts WHERE localId = :id")
+    abstract suspend fun deleteWorkout(id: Long): Int
+
+    @Query("DELETE FROM workouts WHERE localId = :id AND status != 'recording'")
+    abstract suspend fun deleteHistoryWorkout(id: Long): Int
 
     @Query("""
         SELECT * FROM workouts WHERE exported = 0 AND status = 'completed' AND partial = 0
@@ -154,20 +159,20 @@ internal abstract class WorkoutDao {
     """)
     abstract suspend fun pendingExports(): List<Workout>
 
-    @Query("UPDATE workouts SET exported = 1 WHERE id = :id")
-    abstract suspend fun markExported(id: String)
+    @Query("UPDATE workouts SET exported = 1 WHERE localId = :id")
+    abstract suspend fun markExported(id: Long)
 
     @Query("SELECT * FROM samples WHERE workoutId = :id ORDER BY sequence")
-    abstract suspend fun samples(id: String): List<WorkoutSample>
+    abstract suspend fun samples(id: Long): List<WorkoutSample>
 
     @Query("SELECT * FROM segments WHERE workoutId = :id ORDER BY sequence")
-    abstract suspend fun segments(id: String): List<Segment>
+    abstract suspend fun segments(id: Long): List<Segment>
 
     @Query("""
         SELECT EXISTS(
             SELECT 1 FROM workouts
             WHERE status = 'recording'
-            AND NOT EXISTS (SELECT 1 FROM samples WHERE samples.workoutId = workouts.id)
+            AND NOT EXISTS (SELECT 1 FROM samples WHERE samples.workoutId = workouts.localId)
         )
     """)
     abstract suspend fun hasRecordingWithoutSamples(): Boolean
@@ -176,16 +181,16 @@ internal abstract class WorkoutDao {
         UPDATE segments SET endedAtEpochMs = (
             SELECT MAX(timestampEpochMs) FROM samples WHERE samples.workoutId = segments.workoutId
         )
-        WHERE endedAtEpochMs IS NULL AND workoutId IN (SELECT id FROM workouts WHERE status = 'recording')
+        WHERE endedAtEpochMs IS NULL AND workoutId IN (SELECT localId FROM workouts WHERE status = 'recording')
     """)
     abstract suspend fun closeRecoveredSegments()
 
     @Query("""
         UPDATE workouts SET status = 'interrupted', endedAtEpochMs = MAX(
-            (SELECT MAX(timestampEpochMs) FROM samples WHERE samples.workoutId = workouts.id),
+            (SELECT MAX(timestampEpochMs) FROM samples WHERE samples.workoutId = workouts.localId),
             COALESCE(
-                (SELECT MAX(endedAtEpochMs) FROM segments WHERE segments.workoutId = workouts.id),
-                (SELECT MAX(timestampEpochMs) FROM samples WHERE samples.workoutId = workouts.id)
+                (SELECT MAX(endedAtEpochMs) FROM segments WHERE segments.workoutId = workouts.localId),
+                (SELECT MAX(timestampEpochMs) FROM samples WHERE samples.workoutId = workouts.localId)
             )
         )
         WHERE status = 'recording'
@@ -290,7 +295,90 @@ internal val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
-@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 3, exportSchema = true)
+internal val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.query("PRAGMA foreign_key_check").use {
+            check(!it.moveToFirst()) { "Cannot migrate a database with foreign-key violations." }
+        }
+        db.execSQL("""
+            CREATE TEMP TABLE `migration_ids` AS
+            SELECT `id` AS `remoteId`, ROW_NUMBER() OVER (ORDER BY `startedAtEpochMs`, `id`) AS `localId`
+            FROM `workouts`
+        """.trimIndent())
+        db.execSQL("CREATE TEMP TABLE `migration_workouts` AS SELECT * FROM `workouts`")
+        db.execSQL("CREATE TEMP TABLE `migration_samples` AS SELECT * FROM `samples`")
+        db.execSQL("CREATE TEMP TABLE `migration_segments` AS SELECT * FROM `segments`")
+        db.execSQL("DROP TABLE `samples`")
+        db.execSQL("DROP TABLE `segments`")
+        db.execSQL("DROP TABLE `workouts`")
+        db.execSQL("""
+            CREATE TABLE `workouts` (
+                `localId` INTEGER NOT NULL, `remoteId` TEXT NOT NULL,
+                `startedAtEpochMs` INTEGER NOT NULL, `endedAtEpochMs` INTEGER,
+                `status` TEXT NOT NULL, `partial` INTEGER NOT NULL, `sampleCount` INTEGER NOT NULL,
+                `distanceM` REAL, `caloriesKcal` REAL, `strokesCount` REAL, `elapsedS` REAL,
+                `averageCadenceSpm` REAL, `averagePowerW` REAL, `caloriesPerHour` REAL,
+                `averageHeartRateBpm` INTEGER, `averageSpeedKmh` REAL, `averagePaceSPer500M` REAL,
+                `exported` INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(`localId`)
+            )
+        """.trimIndent())
+        db.execSQL("CREATE UNIQUE INDEX `index_workouts_remoteId` ON `workouts` (`remoteId`)")
+        db.execSQL("""
+            INSERT INTO `workouts` (
+                `localId`, `remoteId`, `startedAtEpochMs`, `endedAtEpochMs`, `status`, `partial`, `sampleCount`,
+                `distanceM`, `caloriesKcal`, `strokesCount`, `elapsedS`, `averageCadenceSpm`,
+                `averagePowerW`, `caloriesPerHour`, `averageHeartRateBpm`, `averageSpeedKmh`,
+                `averagePaceSPer500M`, `exported`
+            )
+            SELECT i.`localId`, w.`id`, w.`startedAtEpochMs`, w.`endedAtEpochMs`, w.`status`, w.`partial`,
+                w.`sampleCount`, w.`distanceM`, w.`caloriesKcal`, w.`strokesCount`, w.`elapsedS`,
+                w.`averageCadenceSpm`, w.`averagePowerW`, w.`caloriesPerHour`, w.`averageHeartRateBpm`,
+                w.`averageSpeedKmh`, w.`averagePaceSPer500M`, w.`exported`
+            FROM `migration_workouts` w JOIN `migration_ids` i ON i.`remoteId` = w.`id`
+        """.trimIndent())
+        db.execSQL("""
+            CREATE TABLE `samples` (
+                `workoutId` INTEGER NOT NULL, `sequence` INTEGER NOT NULL, `timestampEpochMs` INTEGER NOT NULL,
+                `sessionState` INTEGER NOT NULL, `powerW` REAL, `distanceM` REAL, `resistanceLevel` INTEGER NOT NULL,
+                `elapsedS` REAL, `caloriesKcal` REAL, `strokesCount` REAL, `cadenceSpm` REAL,
+                `paceSPer500M` REAL, `speedKmh` REAL, `heartBeatBpm` INTEGER,
+                PRIMARY KEY(`workoutId`, `sequence`),
+                FOREIGN KEY(`workoutId`) REFERENCES `workouts`(`localId`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """.trimIndent())
+        db.execSQL("""
+            INSERT INTO `samples` (
+                `workoutId`, `sequence`, `timestampEpochMs`, `sessionState`, `powerW`, `distanceM`,
+                `resistanceLevel`, `elapsedS`, `caloriesKcal`, `strokesCount`, `cadenceSpm`,
+                `paceSPer500M`, `speedKmh`, `heartBeatBpm`
+            )
+            SELECT i.`localId`, s.`sequence`, s.`timestampEpochMs`, s.`sessionState`, s.`powerW`, s.`distanceM`,
+                s.`resistanceLevel`, s.`elapsedS`, s.`caloriesKcal`, s.`strokesCount`, s.`cadenceSpm`,
+                s.`paceSPer500M`, s.`speedKmh`, s.`heartBeatBpm`
+            FROM `migration_samples` s JOIN `migration_ids` i ON i.`remoteId` = s.`workoutId`
+        """.trimIndent())
+        db.execSQL("""
+            CREATE TABLE `segments` (
+                `workoutId` INTEGER NOT NULL, `sequence` INTEGER NOT NULL, `type` TEXT NOT NULL,
+                `startedAtEpochMs` INTEGER NOT NULL, `endedAtEpochMs` INTEGER,
+                PRIMARY KEY(`workoutId`, `sequence`),
+                FOREIGN KEY(`workoutId`) REFERENCES `workouts`(`localId`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX `index_segments_workoutId` ON `segments` (`workoutId`)")
+        db.execSQL("""
+            INSERT INTO `segments` (`workoutId`, `sequence`, `type`, `startedAtEpochMs`, `endedAtEpochMs`)
+            SELECT i.`localId`, s.`sequence`, s.`type`, s.`startedAtEpochMs`, s.`endedAtEpochMs`
+            FROM `migration_segments` s JOIN `migration_ids` i ON i.`remoteId` = s.`workoutId`
+        """.trimIndent())
+        db.execSQL("DROP TABLE `migration_ids`")
+        db.execSQL("DROP TABLE `migration_workouts`")
+        db.execSQL("DROP TABLE `migration_samples`")
+        db.execSQL("DROP TABLE `migration_segments`")
+    }
+}
+
+@Database(entities = [Workout::class, WorkoutSample::class, Segment::class], version = 4, exportSchema = true)
 @TypeConverters(InstantConverters::class)
 internal abstract class RadRowerDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
@@ -298,7 +386,7 @@ internal abstract class RadRowerDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): RadRowerDatabase =
             Room.databaseBuilder(context.applicationContext, RadRowerDatabase::class.java, "workouts.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

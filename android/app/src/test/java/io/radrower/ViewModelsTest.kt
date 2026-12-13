@@ -67,7 +67,7 @@ class ViewModelsTest {
         now: () -> Long = { 1_000L },
     ) = RowerViewModel(now = now) { client }.also { store.put("rower", it) }
 
-    private fun createHistoryViewModel(delete: suspend (String) -> Int = { 1 }) =
+    private fun createHistoryViewModel(delete: suspend (Long) -> Int = { 1 }) =
         HistoryListViewModel(workouts, summary, storageError, delete, dispatcher, { _, _ -> })
             .also { store.put("history", it) }
 
@@ -89,7 +89,7 @@ class ViewModelsTest {
         assertNull(historyViewModel.history.value.workouts)
         val historyCollection = backgroundScope.launch { historyViewModel.history.collect {} }
         val workout = Workout(
-            id = "one",
+            localId = 1L, remoteId = "one",
             startedAt = Instant.ofEpochMilli(1),
             partial = false,
         )
@@ -224,7 +224,7 @@ class ViewModelsTest {
         assertEquals(0, workouts.subscriptionCount.value)
         assertNull(viewModel.history.value.workouts)
         val workout = Workout(
-            id = "new",
+            localId = 1L, remoteId = "new",
             startedAt = Instant.ofEpochMilli(1),
             partial = false,
         )
@@ -252,18 +252,18 @@ class ViewModelsTest {
 
     @Test fun deletionReportsFailuresAndClearsErrorOnSuccess() = runTest(dispatcher) {
         var result = 0
-        val deleted = mutableListOf<String>()
+        val deleted = mutableListOf<Long>()
         val viewModel = createHistoryViewModel {
             deleted += it
             result
         }
-        viewModel.deleteWorkout("one")
+        viewModel.deleteWorkout(1L)
         advanceUntilIdle()
         assertEquals("Unable to delete workout: Workout is unavailable or still recording.", viewModel.deleteError.value)
         result = 1
-        viewModel.deleteWorkout("two")
+        viewModel.deleteWorkout(2L)
         advanceUntilIdle()
-        assertEquals(listOf("one", "two"), deleted)
+        assertEquals(listOf(1L, 2L), deleted)
         assertNull(viewModel.deleteError.value)
     }
 
@@ -273,11 +273,11 @@ class ViewModelsTest {
             if (cancelled) throw CancellationException()
             throw IllegalStateException("disk error")
         }
-        viewModel.deleteWorkout("one")
+        viewModel.deleteWorkout(1L)
         advanceUntilIdle()
         assertEquals("Unable to delete workout: disk error", viewModel.deleteError.value)
         cancelled = true
-        viewModel.deleteWorkout("one")
+        viewModel.deleteWorkout(1L)
         advanceUntilIdle()
         assertEquals("Unable to delete workout: disk error", viewModel.deleteError.value)
     }

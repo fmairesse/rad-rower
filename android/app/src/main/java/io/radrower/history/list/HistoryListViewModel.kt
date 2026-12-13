@@ -31,7 +31,7 @@ internal class HistoryListViewModel(
     workoutsSource: Flow<List<Workout>>,
     summarySource: Flow<WorkoutSummary>,
     val storageError: StateFlow<String?>,
-    private val deleteHistoryWorkout: suspend (String) -> Int,
+    private val deleteHistoryWorkout: suspend (Long) -> Int,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val logError: (String, Exception) -> Unit = { message, error ->
         Log.e("HistoryListViewModel", message, error)
@@ -56,7 +56,7 @@ internal class HistoryListViewModel(
         }
     }
 
-    fun deleteWorkout(id: String) {
+    fun deleteWorkout(id: Long) {
         viewModelScope.launch {
             try {
                 withContext(ioDispatcher) {

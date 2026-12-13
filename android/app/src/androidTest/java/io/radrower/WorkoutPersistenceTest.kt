@@ -98,7 +98,7 @@ class WorkoutPersistenceTest {
         val dao = database.workouts()
         assertEquals(WorkoutSummary(0, 0.0, 0.0, null), dao.observeSummary().first())
         val base = Workout(
-            id = "completed",
+            localId = 2L, remoteId = "completed",
             startedAt = instant(200),
             status = "completed",
             partial = false,
@@ -107,19 +107,19 @@ class WorkoutPersistenceTest {
         )
         dao.upsertWorkout(base)
         dao.upsertWorkout(base.copy(
-            id = "partial", startedAt = instant(100), partial = true,
+            localId = 3L, remoteId = "partial", startedAt = instant(100), partial = true,
             distanceM = 0.5, elapsedS = 61.0,
         ))
-        dao.upsertWorkout(base.copy(id = "recording", startedAt = instant(1), status = "recording"))
-        dao.upsertWorkout(base.copy(id = "interrupted", startedAt = instant(2), status = "interrupted"))
-        dao.upsertWorkout(base.copy(id = "negative", distanceM = -1.0, elapsedS = -1.0))
-        dao.upsertWorkout(base.copy(id = "null", distanceM = null, elapsedS = null))
+        dao.upsertWorkout(base.copy(localId = 4L, remoteId = "recording", startedAt = instant(1), status = "recording"))
+        dao.upsertWorkout(base.copy(localId = 5L, remoteId = "interrupted", startedAt = instant(2), status = "interrupted"))
+        dao.upsertWorkout(base.copy(localId = 6L, remoteId = "negative", distanceM = -1.0, elapsedS = -1.0))
+        dao.upsertWorkout(base.copy(localId = 7L, remoteId = "null", distanceM = null, elapsedS = null))
         val result = dao.observeSummary().first()
         assertEquals(4, result.workoutCount)
         assertEquals(1_000.0, result.distanceM, 0.0)
         assertEquals(3_784.0, result.workoutDurationS, 0.0)
         assertEquals(instant(100), result.firstWorkoutAt)
-        dao.upsertWorkout(base.copy(id = "infinite", distanceM = Double.POSITIVE_INFINITY, elapsedS = Double.POSITIVE_INFINITY))
+        dao.upsertWorkout(base.copy(localId = 8L, remoteId = "infinite", distanceM = Double.POSITIVE_INFINITY, elapsedS = Double.POSITIVE_INFINITY))
         val infinite = dao.observeSummary().first()
         assertEquals(Double.POSITIVE_INFINITY, infinite.distanceM, 0.0)
         assertEquals(Double.POSITIVE_INFINITY, infinite.workoutDurationS, 0.0)
@@ -140,7 +140,7 @@ class WorkoutPersistenceTest {
         try {
             awaitSummary { it.workoutCount == 0 }
             val workout = Workout(
-                id = "one",
+                localId = 1L, remoteId = "one",
                 startedAt = instant(100),
                 status = "recording",
                 partial = false,
@@ -153,7 +153,7 @@ class WorkoutPersistenceTest {
                 WorkoutSummary(1, 500.0, 90.0, instant(100)),
                 awaitSummary { it.workoutCount == 1 },
             )
-            assertEquals(1, dao.deleteHistoryWorkout(workout.id))
+            assertEquals(1, dao.deleteHistoryWorkout(workout.localId))
             assertEquals(WorkoutSummary(0, 0.0, 0.0, null), awaitSummary { it.workoutCount == 0 })
         } finally {
             job.cancel()
@@ -193,7 +193,7 @@ class WorkoutPersistenceTest {
         assertEquals(145.0, workout.averagePaceSPer500M!!, 0.0)
         assertEquals(800.0, workout.caloriesPerHour!!, 0.0)
         assertEquals(121, workout.averageHeartRateBpm)
-        val samples = dao.samples(workout.id)
+        val samples = dao.samples(workout.localId)
         assertEquals(5, samples.size)
         assertEquals(samples.size, workout.sampleCount)
         assertEquals((0..4).toList(), samples.map { it.sequence })
@@ -201,7 +201,7 @@ class WorkoutPersistenceTest {
         assertEquals(24.0, samples[1].cadenceSpm!!, 0.0)
         assertTrue(samples.all { it.resistanceLevel == 1 })
         assertNull(samples[3].powerW)
-        val segments = dao.segments(workout.id)
+        val segments = dao.segments(workout.localId)
         assertEquals(listOf("rowing", "pause", "rowing"), segments.map { it.type })
         assertEquals(listOf(0, 1, 2), segments.map { it.sequence })
         assertEquals(workout.startedAt, segments.first().startedAt)
@@ -212,8 +212,8 @@ class WorkoutPersistenceTest {
         database.close()
         database = Room.databaseBuilder(context, RadRowerDatabase::class.java, name).build()
         assertEquals(workout, database.workouts().workouts().single())
-        assertEquals(samples, database.workouts().samples(workout.id))
-        assertEquals(segments, database.workouts().segments(workout.id))
+        assertEquals(samples, database.workouts().samples(workout.localId))
+        assertEquals(segments, database.workouts().segments(workout.localId))
     }
 
     @Test fun cadenceAverageIgnoresInvalidReadingsAndResetsForNextWorkout() = runBlocking {
@@ -233,78 +233,78 @@ class WorkoutPersistenceTest {
         recorder.recordMetrics("sessionState" to 2, "cadenceSpm" to 40)
         recorder.recordMetrics("sessionState" to 4, "elapsedS" to 60)
         waitUntil { dao.workouts().size == 2 && dao.workouts().all { it.status == "completed" } }
-        val second = dao.workouts().single { it.id != first.id }
+        val second = dao.workouts().single { it.localId != first.localId }
         assertEquals(40.0, second.averageCadenceSpm!!, 0.0)
     }
 
     @Test fun exportsOnlyPendingEligibleWorkoutsAndMarksOnlyAfterSuccess() = runBlocking {
         val dao = database.workouts()
         val completed = Workout(
-            id = "pending",
+            localId = 9L, remoteId = "pending",
             startedAt = instant(100),
             endedAt = instant(200),
             status = "completed", partial = false,
         )
         dao.upsertWorkout(completed)
-        dao.upsertWorkout(completed.copy(id = "exported", exported = true))
-        dao.upsertWorkout(completed.copy(id = "partial", partial = true))
-        dao.upsertWorkout(completed.copy(id = "interrupted", status = "interrupted"))
-        dao.upsertWorkout(completed.copy(id = "invalid", endedAt = instant(100)))
-        assertEquals(listOf("pending"), dao.pendingExports().map { it.id })
+        dao.upsertWorkout(completed.copy(localId = 10L, remoteId = "exported", exported = true))
+        dao.upsertWorkout(completed.copy(localId = 3L, remoteId = "partial", partial = true))
+        dao.upsertWorkout(completed.copy(localId = 5L, remoteId = "interrupted", status = "interrupted"))
+        dao.upsertWorkout(completed.copy(localId = 11L, remoteId = "invalid", endedAt = instant(100)))
+        assertEquals(listOf("pending"), dao.pendingExports().map { it.remoteId })
         try {
-            ExportWorker.exportPendingWorkout(dao, "pending") { _, _, _ -> error("write failed") }
+            ExportWorker.exportPendingWorkout(dao, 9L) { _, _, _ -> error("write failed") }
             fail("Expected export failure")
         } catch (_: IllegalStateException) {
-            assertFalse(dao.workout("pending")!!.exported)
+            assertFalse(dao.workout(9L)!!.exported)
         }
         var writes = 0
-        assertTrue(ExportWorker.exportPendingWorkout(dao, "pending") { workout, _, _ ->
-            assertEquals("pending", workout.id)
+        assertTrue(ExportWorker.exportPendingWorkout(dao, 9L) { workout, _, _ ->
+            assertEquals("pending", workout.remoteId)
             writes++
             true
         })
-        assertTrue(dao.workout("pending")!!.exported)
-        assertFalse(ExportWorker.exportPendingWorkout(dao, "pending") { _, _, _ -> writes++; true })
-        assertFalse(ExportWorker.exportPendingWorkout(dao, "partial") { _, _, _ -> writes++; true })
+        assertTrue(dao.workout(9L)!!.exported)
+        assertFalse(ExportWorker.exportPendingWorkout(dao, 9L) { _, _, _ -> writes++; true })
+        assertFalse(ExportWorker.exportPendingWorkout(dao, 3L) { _, _, _ -> writes++; true })
         assertEquals(1, writes)
     }
 
     @Test fun historyDeletionCascadesAndProtectsRecordingWorkouts() = runBlocking {
         val dao = database.workouts()
         val active = Workout(
-            id = "active",
+            localId = 12L, remoteId = "active",
             startedAt = instant(100),
             partial = false,
         )
-        val completed = active.copy(id = "completed", status = "completed")
+        val completed = active.copy(localId = 2L, remoteId = "completed", status = "completed")
         dao.upsertWorkout(active)
         dao.save(
             completed,
-            WorkoutSample("completed", 0, instant(100), 2, resistanceLevel = 1),
-            listOf(Segment("completed", 0, "rowing", instant(100), instant(200))),
+            WorkoutSample(2L, 0, instant(100), 2, resistanceLevel = 1),
+            listOf(Segment(2L, 0, "rowing", instant(100), instant(200))),
         )
-        assertEquals(0, dao.deleteHistoryWorkout("active"))
-        assertNotNull(dao.workout("active"))
-        assertEquals(1, dao.deleteHistoryWorkout("completed"))
-        assertNull(dao.workout("completed"))
-        assertTrue(dao.samples("completed").isEmpty())
-        assertTrue(dao.segments("completed").isEmpty())
-        assertEquals(0, dao.deleteHistoryWorkout("missing"))
+        assertEquals(0, dao.deleteHistoryWorkout(12L))
+        assertNotNull(dao.workout(12L))
+        assertEquals(1, dao.deleteHistoryWorkout(2L))
+        assertNull(dao.workout(2L))
+        assertTrue(dao.samples(2L).isEmpty())
+        assertTrue(dao.segments(2L).isEmpty())
+        assertEquals(0, dao.deleteHistoryWorkout(13L))
     }
 
     @Test fun skippedExportRemainsPending() = runBlocking {
         val dao = database.workouts()
         dao.upsertWorkout(
             Workout(
-                id = "pending",
+                localId = 9L, remoteId = "pending",
                 startedAt = instant(100),
                 endedAt = instant(200),
                 status = "completed", partial = false,
             ),
         )
-        assertFalse(ExportWorker.exportPendingWorkout(dao, "pending") { _, _, _ -> false })
-        assertFalse(dao.workout("pending")!!.exported)
-        assertEquals(listOf("pending"), dao.pendingExports().map { it.id })
+        assertFalse(ExportWorker.exportPendingWorkout(dao, 9L) { _, _, _ -> false })
+        assertFalse(dao.workout(9L)!!.exported)
+        assertEquals(listOf("pending"), dao.pendingExports().map { it.remoteId })
     }
 
     @Test fun enablingExportSchedulesOnlyEligiblePendingWorkouts() = runBlocking {
@@ -317,8 +317,8 @@ class WorkoutPersistenceTest {
                 preferences,
                 enqueuePending = {
                     dao.pendingExports().forEach { pending ->
-                        ExportWorker.exportPendingWorkout(dao, pending.id) { workout, _, _ ->
-                            writes += workout.id
+                        ExportWorker.exportPendingWorkout(dao, pending.localId) { workout, _, _ ->
+                            writes += workout.remoteId
                             true
                         }
                     }
@@ -328,22 +328,22 @@ class WorkoutPersistenceTest {
             val initial = settings()
             initial.setEnabled(false)
             val workout = Workout(
-                id = "pending",
+                localId = 9L, remoteId = "pending",
                 startedAt = instant(100),
                 endedAt = instant(200),
                 status = "completed", partial = false,
             )
             dao.upsertWorkout(workout)
-            dao.upsertWorkout(workout.copy(id = "exported", exported = true))
-            dao.upsertWorkout(workout.copy(id = "partial", partial = true))
+            dao.upsertWorkout(workout.copy(localId = 10L, remoteId = "exported", exported = true))
+            dao.upsertWorkout(workout.copy(localId = 3L, remoteId = "partial", partial = true))
             initial.enqueueIfEnabled()
             assertTrue(writes.isEmpty())
-            assertFalse(dao.workout("pending")!!.exported)
+            assertFalse(dao.workout(9L)!!.exported)
 
             settings().setEnabled(true)
             assertEquals(listOf("pending"), writes)
-            assertTrue(dao.workout("pending")!!.exported)
-            assertFalse(dao.workout("partial")!!.exported)
+            assertTrue(dao.workout(9L)!!.exported)
+            assertFalse(dao.workout(3L)!!.exported)
         } finally {
             preferences.edit().clear().commit()
         }
@@ -354,7 +354,7 @@ class WorkoutPersistenceTest {
         var now = 1_000L
         val scheduled = kotlinx.coroutines.CompletableDeferred<Workout>()
         val recorder = WorkoutRecorder(dao, scope, clock = { now }) {
-            assertEquals("completed", dao.workout(it.id)!!.status)
+            assertEquals("completed", dao.workout(it.localId)!!.status)
             scheduled.complete(it)
         }
         recorder.recordMetrics("sessionState" to 1)
@@ -364,7 +364,7 @@ class WorkoutPersistenceTest {
         recorder.recordMetrics("sessionState" to 4)
         val workout = withTimeout(10_000.milliseconds) { scheduled.await() }
         assertFalse(workout.exported)
-        assertEquals(listOf(workout.id), dao.pendingExports().map { it.id })
+        assertEquals(listOf(workout.localId), dao.pendingExports().map { it.localId })
     }
 
     @Test fun shortWorkoutIsDeletedWithSamplesAndSegmentsWithoutSchedulingExport() = runBlocking {
@@ -381,7 +381,7 @@ class WorkoutPersistenceTest {
         now += 1_000
         recorder.recordMetrics("sessionState" to 2, "elapsedS" to 0)
         waitUntil { dao.workouts().isNotEmpty() }
-        val id = dao.workouts().single().id
+        val id = dao.workouts().single().localId
         now += 1_000
         recorder.recordMetrics("sessionState" to 3, "elapsedS" to 59)
         now += 1_000
@@ -421,7 +421,7 @@ class WorkoutPersistenceTest {
 
         assertEquals(60.0, minute.elapsedS!!, 0.0)
         assertNull(unknown.elapsedS)
-        assertEquals(setOf(minute.id, unknown.id), dao.pendingExports().map { it.id }.toSet())
+        assertEquals(setOf(minute.localId, unknown.localId), dao.pendingExports().map { it.localId }.toSet())
         assertFalse(discarded)
     }
 
@@ -517,29 +517,29 @@ class WorkoutPersistenceTest {
         val first = dao.workouts().single()
         assertTrue(first.partial)
         assertNotNull(first.endedAt)
-        assertEquals("pause", dao.segments(first.id).single().type)
-        assertEquals(first.endedAt, dao.segments(first.id).single().endedAt)
+        assertEquals("pause", dao.segments(first.localId).single().type)
+        assertEquals(first.endedAt, dao.segments(first.localId).single().endedAt)
         recorder.recordMetrics("sessionState" to 2, "elapsedS" to 0)
         waitUntil { dao.workouts().size == 2 }
         scope.cancel()
         dao.recoverInterrupted()
-        val recovered = dao.workouts().single { it.id != first.id }
+        val recovered = dao.workouts().single { it.localId != first.localId }
         assertEquals("interrupted", recovered.status)
-        assertEquals(dao.samples(recovered.id).single().timestamp, recovered.endedAt)
-        assertEquals(1, dao.samples(recovered.id).size)
-        assertEquals(recovered.endedAt, dao.segments(recovered.id).single().endedAt)
+        assertEquals(dao.samples(recovered.localId).single().timestamp, recovered.endedAt)
+        assertEquals(1, dao.samples(recovered.localId).size)
+        assertEquals(recovered.endedAt, dao.segments(recovered.localId).single().endedAt)
     }
 
     @Test fun recoveryRejectsRecordingsWithoutSamplesWithoutChangingOtherWorkouts() = runBlocking {
         val dao = database.workouts()
-        val valid = Workout(id = "valid", startedAt = instant(100), partial = false, sampleCount = 1)
-        val missing = Workout(id = "missing", startedAt = instant(200), partial = false)
-        val imported = Workout(id = "imported", startedAt = instant(100), status = "completed", partial = false)
-        val validSegment = Segment(valid.id, 0, "rowing", instant(100))
-        val missingSegment = Segment(missing.id, 0, "rowing", instant(200))
+        val valid = Workout(localId = 14L, remoteId = "valid", startedAt = instant(100), partial = false, sampleCount = 1)
+        val missing = Workout(localId = 13L, remoteId = "missing", startedAt = instant(200), partial = false)
+        val imported = Workout(localId = 15L, remoteId = "imported", startedAt = instant(100), status = "completed", partial = false)
+        val validSegment = Segment(valid.localId, 0, "rowing", instant(100))
+        val missingSegment = Segment(missing.localId, 0, "rowing", instant(200))
         dao.save(
             valid,
-            WorkoutSample(valid.id, 0, instant(150), SessionState.IN_PROGRESS.code, resistanceLevel = 1),
+            WorkoutSample(valid.localId, 0, instant(150), SessionState.IN_PROGRESS.code, resistanceLevel = 1),
             listOf(validSegment),
         )
         dao.save(missing, null, listOf(missingSegment))
@@ -551,17 +551,17 @@ class WorkoutPersistenceTest {
         } catch (error: IllegalStateException) {
             assertTrue(error.message!!.contains("without samples"))
         }
-        assertEquals(valid, dao.workout(valid.id))
-        assertEquals(missing, dao.workout(missing.id))
-        assertEquals(imported, dao.workout(imported.id))
-        assertEquals(listOf(validSegment), dao.segments(valid.id))
-        assertEquals(listOf(missingSegment), dao.segments(missing.id))
+        assertEquals(valid, dao.workout(valid.localId))
+        assertEquals(missing, dao.workout(missing.localId))
+        assertEquals(imported, dao.workout(imported.localId))
+        assertEquals(listOf(validSegment), dao.segments(valid.localId))
+        assertEquals(listOf(missingSegment), dao.segments(missing.localId))
 
-        dao.upsertSample(WorkoutSample(missing.id, 0, instant(250), SessionState.IN_PROGRESS.code, resistanceLevel = 1))
+        dao.upsertSample(WorkoutSample(missing.localId, 0, instant(250), SessionState.IN_PROGRESS.code, resistanceLevel = 1))
         dao.recoverInterrupted()
-        assertEquals(instant(150), dao.workout(valid.id)!!.endedAt)
-        assertEquals(instant(250), dao.workout(missing.id)!!.endedAt)
-        assertEquals(imported, dao.workout(imported.id))
+        assertEquals(instant(150), dao.workout(valid.localId)!!.endedAt)
+        assertEquals(instant(250), dao.workout(missing.localId)!!.endedAt)
+        assertEquals(imported, dao.workout(imported.localId))
     }
 
     @Test fun resumesConsistentWorkoutWithoutFillingTheGap() = runBlocking {
@@ -579,8 +579,8 @@ class WorkoutPersistenceTest {
 
         val workout = dao.workouts().single()
         assertEquals("completed", workout.status)
-        assertEquals(listOf(100.0, 110.0), dao.samples(workout.id).map { it.distanceM })
-        val segments = dao.segments(workout.id)
+        assertEquals(listOf(100.0, 110.0), dao.samples(workout.localId).map { it.distanceM })
+        val segments = dao.segments(workout.localId)
         assertEquals(2, segments.size)
         assertEquals(
             5_000L,
@@ -633,7 +633,7 @@ class WorkoutPersistenceTest {
         val workout = dao.workouts().single()
         assertEquals("completed", workout.status)
         assertEquals(instant(boundary), workout.endedAt)
-        assertEquals(instant(boundary), dao.segments(workout.id).single().endedAt)
+        assertEquals(instant(boundary), dao.segments(workout.localId).single().endedAt)
     }
 
     @Test fun recoveryDuringGapKeepsTheClosedSegmentWithinTheWorkout() = runBlocking {
@@ -645,14 +645,14 @@ class WorkoutPersistenceTest {
         recorder.pauseForReconnect()
         waitUntil {
             val workout = dao.workouts().singleOrNull()
-            workout != null && dao.segments(workout.id).singleOrNull()?.endedAt != null
+            workout != null && dao.segments(workout.localId).singleOrNull()?.endedAt != null
         }
         scope.cancel()
         dao.recoverInterrupted()
         val workout = dao.workouts().single()
         assertEquals("interrupted", workout.status)
         assertEquals(instant(now), workout.endedAt)
-        assertEquals(instant(now), dao.segments(workout.id).single().endedAt)
+        assertEquals(instant(now), dao.segments(workout.localId).single().endedAt)
     }
 
     @Test fun recordsRepeatedTransitionsAndFinishesWhilePaused() = runBlocking {
@@ -673,7 +673,7 @@ class WorkoutPersistenceTest {
         send(4)
         waitUntil { dao.workouts().singleOrNull()?.status == "completed" }
         val workout = dao.workouts().single()
-        val segments = dao.segments(workout.id)
+        val segments = dao.segments(workout.localId)
         assertEquals(listOf("rowing", "pause", "rowing", "pause"), segments.map { it.type })
         assertEquals(
             listOf(2_000L, 2_000L, 1_000L, 1_000L),
@@ -700,35 +700,35 @@ class WorkoutPersistenceTest {
         recorder.recordMetrics("sessionState" to 4)
         waitUntil { dao.workouts().singleOrNull()?.status == "completed" }
         val workout = dao.workouts().single()
-        assertEquals(listOf(Segment(workout.id, 0, "rowing", workout.startedAt, workout.endedAt)), dao.segments(workout.id))
+        assertEquals(listOf(Segment(workout.localId, 0, "rowing", workout.startedAt, workout.endedAt)), dao.segments(workout.localId))
     }
 
     @Test fun invalidSegmentRollsBackWorkoutAndSample() = runBlocking {
         val dao = database.workouts()
         val workout = Workout(
-            id = "test",
+            localId = 16L, remoteId = "test",
             startedAt = instant(100),
             partial = false,
         )
         dao.save(workout, null)
         val sample = WorkoutSample(
-            workoutId = workout.id, sequence = 0, timestamp = instant(101),
+            workoutId = workout.localId, sequence = 0, timestamp = instant(101),
             sessionState = 2, resistanceLevel = 1,
         )
         try {
-            dao.save(workout.copy(sampleCount = 1), sample, listOf(Segment("missing", 0, "rowing", instant(100))))
+            dao.save(workout.copy(sampleCount = 1), sample, listOf(Segment(13L, 0, "rowing", instant(100))))
             fail("Expected a foreign-key failure")
         } catch (_: android.database.sqlite.SQLiteConstraintException) {
             assertEquals(0, dao.workouts().single().sampleCount)
-            assertTrue(dao.samples(workout.id).isEmpty())
-            assertTrue(dao.segments(workout.id).isEmpty())
+            assertTrue(dao.samples(workout.localId).isEmpty())
+            assertTrue(dao.segments(workout.localId).isEmpty())
         }
     }
 
     @Test fun invalidSampleRollsBackWorkoutUpdate() = runBlocking {
         val dao = database.workouts()
         val original = Workout(
-            id = "test",
+            localId = 16L, remoteId = "test",
             startedAt = instant(100),
             partial = false,
         )
@@ -737,7 +737,7 @@ class WorkoutPersistenceTest {
             dao.save(
                 original.copy(status = "completed"),
                 WorkoutSample(
-                    workoutId = "missing",
+                    workoutId = 13L,
                     sequence = 0,
                     timestamp = instant(100),
                     sessionState = SessionState.IDLE.code,
@@ -760,13 +760,14 @@ class WorkoutPersistenceTest {
             override fun observeWorkouts() = dao.observeWorkouts()
             override fun observeSummary() = dao.observeSummary()
             override suspend fun workouts() = dao.workouts()
-            override suspend fun workout(id: String) = dao.workout(id)
-            override suspend fun deleteWorkout(id: String) = dao.deleteWorkout(id)
-            override suspend fun deleteHistoryWorkout(id: String) = dao.deleteHistoryWorkout(id)
+            override suspend fun nextLocalId() = dao.nextLocalId()
+            override suspend fun workout(id: Long) = dao.workout(id)
+            override suspend fun deleteWorkout(id: Long) = dao.deleteWorkout(id)
+            override suspend fun deleteHistoryWorkout(id: Long) = dao.deleteHistoryWorkout(id)
             override suspend fun pendingExports() = dao.pendingExports()
-            override suspend fun markExported(id: String) = dao.markExported(id)
-            override suspend fun samples(id: String) = dao.samples(id)
-            override suspend fun segments(id: String) = dao.segments(id)
+            override suspend fun markExported(id: Long) = dao.markExported(id)
+            override suspend fun samples(id: Long) = dao.samples(id)
+            override suspend fun segments(id: Long) = dao.segments(id)
             override suspend fun hasRecordingWithoutSamples() = dao.hasRecordingWithoutSamples()
             override suspend fun closeRecoveredSegments() = dao.closeRecoveredSegments()
             override suspend fun markInterrupted() = dao.markInterrupted()
@@ -785,7 +786,7 @@ class WorkoutPersistenceTest {
         now += 1_000
         recorder.pauseForReconnect()
         val workout = dao.workouts().single()
-        waitUntil { dao.segments(workout.id).single().endedAt != null }
+        waitUntil { dao.segments(workout.localId).single().endedAt != null }
         now += 1_000
         failingDao.failWrites = true
         recorder.recordMetrics(
@@ -800,8 +801,8 @@ class WorkoutPersistenceTest {
         )
         now += 1_000
         recorder.finish(completed = true)
-        assertEquals(listOf(10.0, 21.0), dao.samples(workout.id).map { it.distanceM })
-        assertEquals(20.0, dao.workout(workout.id)!!.averageCadenceSpm!!, 0.0)
-        assertEquals(2, dao.segments(workout.id).size)
+        assertEquals(listOf(10.0, 21.0), dao.samples(workout.localId).map { it.distanceM })
+        assertEquals(20.0, dao.workout(workout.localId)!!.averageCadenceSpm!!, 0.0)
+        assertEquals(2, dao.segments(workout.localId).size)
     }
 }

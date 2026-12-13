@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.radrower.core.data.MIGRATION_1_2
 import io.radrower.core.data.MIGRATION_2_3
+import io.radrower.core.data.MIGRATION_3_4
 import io.radrower.core.data.RadRowerDatabase
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
@@ -61,26 +62,29 @@ class RoomV2MigrationTest {
         }
 
         fun open() = Room.databaseBuilder(context, RadRowerDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 
         val database = open()
         try {
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(3, sqlite.version)
+            assertEquals(4, sqlite.version)
             sqlite.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'samples'").use {
                 val names = mutableSetOf<String>()
                 while (it.moveToNext()) names += it.getString(0)
                 assertEquals(setOf("sqlite_autoindex_samples_1"), names)
             }
             val dao = database.workouts()
-            assertEquals(2, requireNotNull(dao.workout("rower")).sampleCount)
-            val samples = dao.samples("rower")
+            assertEquals("rower", dao.workout(1L)!!.remoteId)
+            assertEquals(2, requireNotNull(dao.workout(1L)).sampleCount)
+            val samples = dao.samples(1L)
             assertEquals(listOf(0, 1), samples.map { it.sequence })
+            assertEquals(listOf(1L, 1L), samples.map { it.workoutId })
+            assertEquals(1L, dao.segments(1L).single().workoutId)
             assertEquals(listOf(Instant.ofEpochMilli(1_500), Instant.ofEpochMilli(2_500)), samples.map { it.timestamp })
             assertEquals(listOf(111.5, 125.0), samples.map { it.powerW })
-            assertEquals("rowing", dao.segments("rower").single().type)
+            assertEquals("rowing", dao.segments(1L).single().type)
         } finally {
             database.close()
         }
@@ -88,10 +92,10 @@ class RoomV2MigrationTest {
         val reopened = open()
         try {
             val dao = reopened.workouts()
-            assertEquals(2, dao.samples("rower").size)
-            assertEquals(1, dao.deleteWorkout("rower"))
-            assertTrue(dao.samples("rower").isEmpty())
-            assertTrue(dao.segments("rower").isEmpty())
+            assertEquals(2, dao.samples(1L).size)
+            assertEquals(1, dao.deleteWorkout(1L))
+            assertTrue(dao.samples(1L).isEmpty())
+            assertTrue(dao.segments(1L).isEmpty())
         } finally {
             reopened.close()
         }

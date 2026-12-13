@@ -82,9 +82,9 @@ internal object HealthConnectExport {
         val end = requireNotNull(workout.endedAt)
         val startOffset = ZoneOffset.UTC
         val endOffset = ZoneOffset.UTC
-        val sessionId = "radrower:${workout.id}:exercise"
+        val sessionId = "radrower:${workout.remoteId}:exercise"
         val exerciseSegments = segments.mapNotNull { segment ->
-            require(segment.workoutId == workout.id) { "Segment belongs to another workout." }
+            require(segment.workoutId == workout.localId) { "Segment belongs to another workout." }
             val segmentEnd = requireNotNull(segment.endedAt) { "Workout segment is not closed." }
             require(segment.startedAt in workout.startedAt..segmentEnd && segmentEnd <= workout.endedAt) {
                 "Workout segment has an invalid time range."
@@ -120,8 +120,8 @@ internal object HealthConnectExport {
                 endZoneOffset = ZoneOffset.UTC,
                 distance = interval.meters.meters,
                 metadata = metadata(
-                    if (index == 0) "radrower:${workout.id}:distance"
-                    else "radrower:${workout.id}:distance:$index",
+                    if (index == 0) "radrower:${workout.remoteId}:distance"
+                    else "radrower:${workout.remoteId}:distance:$index",
                     clientRecordVersion = DISTANCE_RECORD_VERSION,
                 ),
             )
@@ -133,7 +133,7 @@ internal object HealthConnectExport {
                 endTime = end,
                 endZoneOffset = endOffset,
                 energy = caloriesKcal.kilocalories,
-                metadata = metadata("radrower:${workout.id}:active-calories"),
+                metadata = metadata("radrower:${workout.remoteId}:active-calories"),
             )
         }
         var previousPower: Double? = null
@@ -152,7 +152,7 @@ internal object HealthConnectExport {
                 endTime = end,
                 endZoneOffset = endOffset,
                 samples = powerSamples,
-                metadata = metadata("radrower:${workout.id}:power", clientRecordVersion = POWER_RECORD_VERSION),
+                metadata = metadata("radrower:${workout.remoteId}:power", clientRecordVersion = POWER_RECORD_VERSION),
             )
         }
         val heartRateSamples = heartRateSamples(workout, samples).map { (timestamp, bpm) ->
@@ -165,7 +165,7 @@ internal object HealthConnectExport {
                 endTime = end,
                 endZoneOffset = endOffset,
                 samples = heartRateSamples,
-                metadata = metadata("radrower:${workout.id}:heart-rate"),
+                metadata = metadata("radrower:${workout.remoteId}:heart-rate"),
             )
         }
         val speedSamples = activeMetricSamples(workout, samples) { it.speedKmh }.map { (timestamp, speedKmh) ->
@@ -178,7 +178,7 @@ internal object HealthConnectExport {
                 endTime = end,
                 endZoneOffset = endOffset,
                 samples = speedSamples,
-                metadata = metadata("radrower:${workout.id}:speed"),
+                metadata = metadata("radrower:${workout.remoteId}:speed"),
             )
         }
         return records
@@ -223,7 +223,7 @@ internal object HealthConnectExport {
             sessionState = sessionState1
             if (sessionState != SessionState.IN_PROGRESS.code) current = null
             if (sessionState != SessionState.IN_PROGRESS.code ||
-                workoutId != workout.id ||
+                workoutId != workout.localId ||
                 timestamp !in workout.startedAt..endAt
             ) continue
             val distance = distanceM?.takeIf { it.isFinite() && it >= 0 } ?: continue
@@ -286,7 +286,7 @@ internal object HealthConnectExport {
         val endAt = workout.endedAt ?: return emptyMap()
         val activeSamples = sortedMapOf<Instant, Double>()
         for (sample in samples.sortedBy { it.sequence }) {
-            if (sample.workoutId != workout.id ||
+            if (sample.workoutId != workout.localId ||
                 sample.sessionState != SessionState.IN_PROGRESS.code ||
                 sample.timestamp !in startAt..endAt
             ) continue

@@ -161,7 +161,8 @@ internal class WorkoutRecorder(
         val workout =
             previous ?: if (state == SessionState.IN_PROGRESS || state == SessionState.PAUSED) {
                 Workout(
-                    id = UUID.randomUUID().toString(),
+                    localId = dao.nextLocalId(),
+                    remoteId = UUID.randomUUID().toString(),
                     startedAt = event.timestamp,
                     partial =
                         state == SessionState.PAUSED ||
@@ -203,7 +204,7 @@ internal class WorkoutRecorder(
             "Bluetooth telemetry must provide a numeric resistance level within the device range."
         }
         if (finished && elapsedS != null && elapsedS < 60) {
-            check(dao.deleteWorkout(workout.id) == 1) { "Short workout could not be deleted." }
+            check(dao.deleteWorkout(workout.localId) == 1) { "Short workout could not be deleted." }
             current = null
             lastSavedSampleAt = null
             currentSegment = null
@@ -213,7 +214,7 @@ internal class WorkoutRecorder(
             return
         }
         val sample = WorkoutSample(
-            workoutId = workout.id,
+            workoutId = workout.localId,
             sequence = workout.sampleCount,
             timestamp = event.timestamp,
             sessionState = sampleState.code,
@@ -267,7 +268,7 @@ internal class WorkoutRecorder(
         }
         if (!finished && nextSegment == null && segmentType != null) {
             nextSegment = Segment(
-                workoutId = workout.id,
+                workoutId = workout.localId,
                 sequence = segmentSequence + 1,
                 type = segmentType,
                 startedAt = event.timestamp,
@@ -335,7 +336,7 @@ internal class WorkoutRecorder(
         }
         require(timestamp >= checkNotNull(lastSavedSampleAt)) { "Workout time moved backwards." }
         if (workout.elapsedS != null && workout.elapsedS < 60) {
-            check(dao.deleteWorkout(workout.id) == 1) { "Short workout could not be deleted." }
+            check(dao.deleteWorkout(workout.localId) == 1) { "Short workout could not be deleted." }
             onShortWorkout()
         } else {
             val completed = workout.copy(status = "completed", endedAt = timestamp)

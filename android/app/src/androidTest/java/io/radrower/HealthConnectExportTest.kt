@@ -37,7 +37,7 @@ class HealthConnectExportTest {
         distanceM: Double? = 1_234.0,
         caloriesKcal: Double? = 42.0,
     ) = Workout(
-        id = "workout-id",
+        localId = 1L, remoteId = "workout-id",
         startedAt = Instant.ofEpochMilli(1_700_000_000_000),
         endedAt = endedAt,
         status = status,
@@ -56,7 +56,7 @@ class HealthConnectExportTest {
         distanceM: Number? = null,
         speedKmh: Number? = null,
         heartBeatBpm: Int? = null,
-        workoutId: String = "workout-id",
+        workoutId: Long = 1L,
     ): WorkoutSample {
         if (sequence == 0) previousSampleState = SessionState.IN_PROGRESS.code
         sessionState?.let { previousSampleState = it }
@@ -198,12 +198,12 @@ class HealthConnectExportTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE)
         val client = HealthConnectClient.getOrCreate(context)
-        val workout = workout(distanceM = 100.0).copy(id = "test-${UUID.randomUUID()}")
+        val workout = workout(distanceM = 100.0).copy(remoteId = "test-${UUID.randomUUID()}")
         val samples = listOf(
-            sample(0, workout.startedAt.toEpochMilli(), sessionState = 2, powerW = 100, distanceM = 0, workoutId = workout.id),
-            sample(1, workout.startedAt.toEpochMilli() + 1_000, powerW = 100, distanceM = 100, workoutId = workout.id),
+            sample(0, workout.startedAt.toEpochMilli(), sessionState = 2, powerW = 100, distanceM = 0, workoutId = workout.localId),
+            sample(1, workout.startedAt.toEpochMilli() + 1_000, powerW = 100, distanceM = 100, workoutId = workout.localId),
         )
-        val prefix = "radrower:${workout.id}"
+        val prefix = "radrower:${workout.remoteId}"
         runBlocking {
             check(client.permissionController.getGrantedPermissions().containsAll(
                 HealthConnectExport.permissionsFor(workout, samples),
@@ -227,20 +227,20 @@ class HealthConnectExportTest {
         val client = HealthConnectClient.getOrCreate(context)
         val app = context.applicationContext as RadRowerApplication
         val dao = app.database.workouts()
-        val workout = workout(distanceM = null, caloriesKcal = null).copy(id = "test-${UUID.randomUUID()}")
+        val workout = workout(distanceM = null, caloriesKcal = null).copy(localId = dao.nextLocalId(), remoteId = "test-${UUID.randomUUID()}")
         check(client.permissionController.getGrantedPermissions().containsAll(HealthConnectExport.permissionsFor(workout)))
         dao.upsertWorkout(workout)
         try {
-            ExportWorker.enqueue(context, workout.id)
+            ExportWorker.enqueue(context, workout.localId)
             withTimeout(60_000.milliseconds) {
-                while (dao.workout(workout.id)?.exported != true) delay(100.milliseconds)
+                while (dao.workout(workout.localId)?.exported != true) delay(100.milliseconds)
             }
         } finally {
-            WorkManager.getInstance(context).cancelUniqueWork("workout-export:${workout.id}").result.get()
+            WorkManager.getInstance(context).cancelUniqueWork("workout-export:${workout.localId}").result.get()
             client.deleteRecords(
-                ExerciseSessionRecord::class, emptyList(), listOf("radrower:${workout.id}:exercise"),
+                ExerciseSessionRecord::class, emptyList(), listOf("radrower:${workout.remoteId}:exercise"),
             )
-            app.database.openHelper.writableDatabase.execSQL("DELETE FROM workouts WHERE id = ?", arrayOf(workout.id))
+            app.database.openHelper.writableDatabase.execSQL("DELETE FROM workouts WHERE localId = ?", arrayOf(workout.localId))
         }
     }
 

@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.radrower.core.data.MIGRATION_1_2
 import io.radrower.core.data.MIGRATION_2_3
+import io.radrower.core.data.MIGRATION_3_4
 import io.radrower.core.data.RadRowerDatabase
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -77,16 +78,21 @@ class RoomV1MigrationTest {
     @Test fun migratesRowerPaceAndPreservesSamplesSegmentsAndForeignKeys() = runBlocking {
         createV1()
         val db = Room.databaseBuilder(context, RadRowerDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
         try {
             val dao = db.workouts()
-            assertEquals(145.0, dao.workout("rower")!!.averagePaceSPer500M!!, 0.0)
-            assertNull(dao.workout("imported")!!.averagePaceSPer500M)
-            assertEquals(111.5, dao.samples("rower").single().powerW!!, 0.0)
-            assertEquals("rowing", dao.segments("rower").single().type)
-            assertEquals(1, dao.deleteWorkout("rower"))
-            assertTrue(dao.samples("rower").isEmpty())
-            assertTrue(dao.segments("rower").isEmpty())
+            assertEquals(4, db.openHelper.writableDatabase.version)
+            assertEquals("rower", dao.workout(1L)!!.remoteId)
+            assertEquals("imported", dao.workout(2L)!!.remoteId)
+            assertEquals(145.0, dao.workout(1L)!!.averagePaceSPer500M!!, 0.0)
+            assertNull(dao.workout(2L)!!.averagePaceSPer500M)
+            assertEquals(111.5, dao.samples(1L).single().powerW!!, 0.0)
+            assertEquals(1L, dao.samples(1L).single().workoutId)
+            assertEquals(1L, dao.segments(1L).single().workoutId)
+            assertEquals("rowing", dao.segments(1L).single().type)
+            assertEquals(1, dao.deleteWorkout(1L))
+            assertTrue(dao.samples(1L).isEmpty())
+            assertTrue(dao.segments(1L).isEmpty())
         } finally {
             db.close()
         }
@@ -95,7 +101,7 @@ class RoomV1MigrationTest {
     @Test fun rejectsUnknownSchemaWithoutChangingVersionOrRows() {
         createV1(identityOverride = "unknown")
         val db = Room.databaseBuilder(context, RadRowerDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3).allowMainThreadQueries().build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).allowMainThreadQueries().build()
         try {
             try {
                 db.openHelper.writableDatabase
@@ -123,7 +129,7 @@ class RoomV1MigrationTest {
             }
         }
         val db = Room.databaseBuilder(context, RadRowerDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3).allowMainThreadQueries().build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).allowMainThreadQueries().build()
         try {
             val sqlite = db.openHelper.writableDatabase
             for (table in listOf("workouts", "samples", "segments")) {
