@@ -16,15 +16,14 @@ import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.data.WorkoutSummary
-import io.radrower.history.list.HistoryReadState
 import io.radrower.history.list.HistoryListScreen
+import io.radrower.history.list.HistoryReadState
 import io.radrower.home.HomeScreen
+import io.radrower.home.canAutomaticallyStartWorkout
 import io.radrower.workout.RowerScreen
 import io.radrower.workout.StrokesGraphState
 import io.radrower.workout.WorkoutScreenState
-import io.radrower.home.canAutomaticallyStartWorkout
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -49,7 +48,7 @@ internal fun canOpenWorkout(
 internal fun RadRowerScreens(
     state: RowerUiState,
     workoutState: WorkoutScreenState,
-    strokesGraphState: Flow<StrokesGraphState>,
+    strokesGraphState: StateFlow<StrokesGraphState>,
     permissionGranted: Boolean,
     bluetoothEnabled: Boolean,
     bluetoothAvailable: Boolean,

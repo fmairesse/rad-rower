@@ -10,10 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -25,16 +21,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.AndroidUiModes
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.radrower.R
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.MetricReading
 import io.radrower.core.bluetooth.RowerReadings
@@ -42,14 +34,14 @@ import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.ui.theme.RadRowerTheme
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun RowerScreen(
     screenState: WorkoutScreenState,
-    strokesGraphState: Flow<StrokesGraphState>,
+    strokesGraphState: StateFlow<StrokesGraphState>,
     onPermission: () -> Unit,
     onEnableBluetooth: () -> Unit,
     onRetry: () -> Unit,
@@ -107,7 +99,8 @@ internal fun RowerScreen(
             }
         }
     val errorMessage =
-        listOfNotNull(state.message, controlError).distinct()
+        listOfNotNull(state.message, controlError)
+            .distinct()
             .joinToString("\n")
             .takeIf { it.isNotEmpty() }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -127,18 +120,12 @@ internal fun RowerScreen(
                     onClick = onPause,
                 ),
             )
-
-                        Column(modifier = Modifier.fillMaxSize()) {
-                RowerMetrics(
-                    state = state,
-                    now = screenState.now,
-                    modifier = Modifier.fillMaxWidth().testTag("dashboardGrid"),
-                )
-                WorkoutGraphs(
-                    strokesGraphState = strokesGraphState,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
-            }
+            RowerScreenContent(
+                state = state,
+                screenState = screenState,
+                strokesGraphState = strokesGraphState,
+                modifier = Modifier.fillMaxSize()
+            )
             if (showOverlay) {
                 PauseOverlay(
                     state = state,
@@ -160,26 +147,6 @@ internal fun RowerScreen(
                     onStop = onStop,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun WorkoutGraphs(
-    strokesGraphState: Flow<StrokesGraphState>,
-    modifier: Modifier = Modifier,
-) {
-    Box(modifier) {
-        val state by strokesGraphState.collectAsStateWithLifecycle(initialValue = null)
-        if (state == null) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-        } else {
-            StrokesGraph(
-                timeAxisSeconds = STROKES_GRAPH_TIME_AXIS_SECONDS,
-                initialMaxPowerWatts = STROKES_GRAPH_INITIAL_MAX_POWER_WATTS,
-                state = requireNotNull(state),
-                modifier = Modifier.matchParentSize().testTag("strokesGraph"),
-            )
         }
     }
 }
@@ -210,33 +177,22 @@ private fun RowerScreenPreview(
     }
     RadRowerTheme {
         RowerScreen(
-            screenState = workoutScreenState(
-                state(now),
-                BluetoothAvailability(permissionGranted, bluetoothEnabled, bluetoothAvailable),
-                now,
-            ),
-            strokesGraphState = remember { flowOf(StrokesGraphState(STROKES_GRAPH_TIME_AXIS_SECONDS)) },
+            screenState =
+                workoutScreenState(
+                    state(now),
+                    BluetoothAvailability(permissionGranted, bluetoothEnabled, bluetoothAvailable),
+                    now,
+                ),
+            strokesGraphState =
+                remember {
+                    MutableStateFlow(StrokesGraphState(STROKES_GRAPH_TIME_AXIS_SECONDS))
+                },
             onPermission = {},
             onEnableBluetooth = {},
             onRetry = {},
             onPause = {},
             onResume = {},
             onStop = {},
-        )
-    }
-
-}
-
-@Preview(name = "Stroke graph selector")
-@Composable
-private fun WorkoutStrokesGraphPreview() {
-    val state = remember {
-        flowOf(StrokesGraphState(STROKES_GRAPH_TIME_AXIS_SECONDS).apply { updateAveragePower(200f) })
-    }
-    RadRowerTheme {
-        WorkoutGraphs(
-            strokesGraphState = state,
-            modifier = Modifier.size(width = 320.dp, height = 180.dp),
         )
     }
 }

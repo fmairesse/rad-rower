@@ -2,292 +2,245 @@ package io.radrower.workout
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Grid
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.radrower.R
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.MetricReading
-import io.radrower.core.bluetooth.RowerReadings
-import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.ui.formatMetric
 import io.radrower.ui.theme.RadRowerTheme
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.DecimalFormatSymbols
+import java.text.NumberFormat
+import java.util.Locale
+
+internal fun isMetricStale(
+    reading: MetricReading<*>?,
+    connection: ConnectionState,
+    now: Long,
+): Boolean = reading != null && (connection != ConnectionState.STREAMING || now - reading.receivedAt > 5_000)
+
+private fun metricColor(
+    style: TextStyle,
+    stale: Boolean,
+) = if (stale) style.color.copy(alpha = 0.5f) else style.color
+
+private fun metricFontStyle(stale: Boolean) = if (stale) FontStyle.Italic else null
+
+internal data class DistanceDisplay(
+    val whole: String,
+    val fraction: String?,
+    val unit: String,
+)
+
+internal fun formatDistance(distanceM: Double?, locale: Locale = Locale.getDefault()): DistanceDisplay {
+    val formatter = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }
+    if (distanceM == null) return DistanceDisplay("—", null, "m")
+    if (!distanceM.isFinite() || distanceM < 1_000.0) {
+        return DistanceDisplay(formatter.format(distanceM), null, "m")
+    }
+
+    formatter.minimumFractionDigits = 2
+    formatter.roundingMode = RoundingMode.HALF_UP
+    val formatted = formatter.format(BigDecimal.valueOf(distanceM).movePointLeft(3))
+    val separator = formatted.lastIndexOf(DecimalFormatSymbols.getInstance(locale).decimalSeparator)
+    check(separator >= 0) { "Formatted kilometer distance has no decimal separator" }
+    return DistanceDisplay(formatted.substring(0, separator), formatted.substring(separator), "km")
+}
 
 @Composable
-internal fun RowerMetrics(
-    state: RowerUiState,
+internal fun DistanceMetricCard(
+    reading: MetricReading<Double>?,
+    connection: ConnectionState,
     now: Long,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier) {
-        Grid(
-            config = {
-                gap(16.dp)
-                column(0.5f)
-                column(1.dp)
-                column(0.5f)
-                row(150.dp)
-                row(50.dp)
-                row(1.dp)
-                row(50.dp)
-                row(1.dp)
-                row(50.dp)
+    val stale = isMetricStale(reading, connection, now)
+    val distance = formatDistance(reading?.value)
+    val valueStyle = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val unitStyle = TextStyle(fontSize = 20.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
+        Icon(
+            painterResource(R.drawable.ic_distance),
+            contentDescription = null,
+            modifier = Modifier.size(35.dp).align(Alignment.CenterVertically),
+        )
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                distance.whole,
+                style = valueStyle,
+                fontStyle = metricFontStyle(stale),
+                color = metricColor(valueStyle, stale),
+                modifier = Modifier.alignByBaseline(),
+            )
+            if (distance.fraction != null) {
+                Text(
+                    distance.fraction,
+                    style = unitStyle,
+                    fontStyle = metricFontStyle(stale),
+                    color = metricColor(unitStyle, stale),
+                    modifier = Modifier.alignByBaseline(),
+                )
             }
-        ) {
-            RowerMetricCard(
-                label = "Power",
-                icon = R.drawable.ic_power,
-                key = "powerW",
-                reading = state.readings.powerW,
-                unit = "W",
-                connection = state.connection,
-                now = now,
-                style = MetricStyles.heading,
-                modifier = Modifier.gridItem(columnSpan = 3)
-            )
-
-            RowerMetricCard(
-                label = "Elapsed time",
-                icon = R.drawable.ic_time,
-                key = "elapsedS",
-                reading = state.readings.elapsedS,
-                unit = "",
-                connection = state.connection,
-                now = now,
-                style = MetricStyles.normal,
-            )
-
-            VerticalDivider()
-
-            RowerMetricCard(
-                label = "Distance",
-                icon = R.drawable.ic_distance,
-                key = "distanceM",
-                reading = state.readings.distanceM,
-                unit = "m",
-                connection = state.connection,
-                now = now,
-                style = MetricStyles.normal,
-            )
-
-            HorizontalDivider(modifier = Modifier.gridItem(columnSpan = 3))
-
-            RowerMetricCard(
-                label = "Heart rate",
-                icon = R.drawable.ic_heart,
-                key = "heartRateBpm",
-                reading = state.readings.heartRateBpm,
-                unit = "bpm",
-                connection = state.connection,
-                now = now,
-                style = MetricStyles.normal,
-            )
-
-            VerticalDivider()
-
-            RowerMetricCard(
-                label = "Cadence",
-                icon = R.drawable.ic_cadence,
-                key = "cadenceSpm",
-                reading = state.readings.cadenceSpm,
-                unit = "str/min",
-                connection = state.connection,
-                now = now,
-                style = MetricStyles.normal,
-            )
-
-            HorizontalDivider(modifier = Modifier.gridItem(columnSpan = 3))
-
-            RowerMetricCard(
-                label = "Resistance",
-                icon = R.drawable.ic_resistance,
-                key = "resistance",
-                reading = state.readings.resistanceLevel,
-                unit = "/ ${state.maxResistanceLevel ?: "?"}",
-                connection = state.connection,
-                now = now,
-                style = MetricStyles.normal,
-            )
-
-            VerticalDivider()
-
-            RowerMetricCard(
-                label = "Pace",
-                icon = R.drawable.ic_pace,
-                key = "paceSPer500M",
-                reading = state.readings.paceSPer500M,
-                unit = "/ 500 m",
-                connection = state.connection,
-                now = now,
-                style = MetricStyles.normal,
+            Text(
+                distance.unit,
+                style = unitStyle,
+                color = metricColor(unitStyle, stale),
+                modifier = Modifier.padding(start = 2.dp).alignByBaseline(),
             )
         }
     }
-
-}
-
-data class MetricStyle(
-    val value: TextStyle,
-    val unit: TextStyle,
-    val iconSize: Dp,
-)
-
-object MetricStyles {
-    val normal: MetricStyle
-        @Composable
-        get() = MetricStyle(
-            value = TextStyle(
-                fontSize = 40.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            unit = TextStyle(
-                fontSize = 20.sp,
-            ),
-            iconSize = 40.dp,
-        )
-    val heading: MetricStyle
-        @Composable
-        get() = MetricStyle(
-            value = TextStyle(
-                fontSize = 120.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            unit = TextStyle(
-                fontSize = 20.sp,
-            ),
-            iconSize = 60.dp,
-        )
 }
 
 @Composable
-private fun <T> RowerMetricCard(
-    label: String,
-    @DrawableRes icon: Int,
-    key: String,
-    reading: MetricReading<T>?,
-    unit: String,
+internal fun ResistanceMetricCard(
+    reading: MetricReading<Int>?,
     connection: ConnectionState,
     now: Long,
-    style: MetricStyle,
     modifier: Modifier = Modifier,
 ) {
-    val stale =
-        reading != null &&
-                (connection != ConnectionState.STREAMING || now - reading.receivedAt > 5_000)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier
-    ) {
+    val stale = isMetricStale(reading, connection, now)
+    val valueStyle = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum")
+    Column(modifier = modifier) {
         Icon(
-            painterResource(icon),
+            painterResource(R.drawable.ic_resistance),
             contentDescription = null,
-            modifier = Modifier.size(style.iconSize)
+            modifier = Modifier.size(25.dp).align(Alignment.CenterHorizontally),
         )
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
+        Text(
+            formatMetric("resistance", reading?.value),
+            style = valueStyle,
+            fontStyle = metricFontStyle(stale),
+            color = metricColor(valueStyle, stale),
+            modifier= Modifier.align(Alignment.CenterHorizontally),
+        )
+    }
+}
+
+@Composable
+internal fun PowerMetricCard(
+    reading: MetricReading<Double>?,
+    connection: ConnectionState,
+    now: Long,
+    modifier: Modifier = Modifier,
+) {
+    val stale = isMetricStale(reading, connection, now)
+    val valueStyle = TextStyle(fontSize = 120.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val unitStyle = TextStyle(fontSize = 20.sp)
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = modifier) {
+        Text(
+            formatMetric("powerW", reading?.value),
+            style = valueStyle,
+            fontStyle = metricFontStyle(stale),
+            color = metricColor(valueStyle, stale),
+            modifier = Modifier.alignByBaseline(),
+        )
+        Text(
+            "W",
+            style = unitStyle,
+            color = metricColor(unitStyle, stale),
+            modifier = Modifier.alignByBaseline(),
+        )
+    }
+}
+
+@Composable
+internal fun CadenceMetricCard(
+    reading: MetricReading<Double>?,
+    connection: ConnectionState,
+    now: Long,
+    modifier: Modifier = Modifier,
+) {
+    val stale = isMetricStale(reading, connection, now)
+    val valueStyle = TextStyle(fontSize = 80.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val unitStyle = TextStyle(fontSize = 20.sp)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                formatMetric("cadenceSpm", reading?.value),
+                style = valueStyle,
+                fontStyle = metricFontStyle(stale),
+                color = metricColor(valueStyle, stale),
+                modifier = Modifier.alignByBaseline(),
+            )
+            Text(
+                "str/min",
+                style = unitStyle,
+                color = metricColor(unitStyle, stale),
+                modifier = Modifier.alignByBaseline(),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun <T> BasicMetricCard(
+    key: String,
+    @DrawableRes icon: Int?,
+    reading: MetricReading<T>?,
+    unit: String?,
+    connection: ConnectionState,
+    now: Long,
+    modifier: Modifier = Modifier,
+) {
+    val stale = isMetricStale(reading, connection, now)
+    val valueStyle = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val unitStyle = TextStyle(fontSize = 20.sp)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
+        if (icon != null) {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier.size(35.dp).align(Alignment.CenterVertically),
+            )
+        }
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 formatMetric(key, reading?.value),
-                style = style.value,
-                fontStyle = if (stale) FontStyle.Italic else null,
-                color = if (stale) style.value.color.copy(alpha = 0.5f) else style.value.color,
+                style = valueStyle,
+                fontStyle = metricFontStyle(stale),
+                color = metricColor(valueStyle, stale),
+                modifier = Modifier.alignByBaseline(),
             )
-            if (unit.isNotEmpty()) {
+            if (unit?.isNotEmpty() == true) {
                 Text(
                     unit,
-                    style = style.unit,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                    color = if (stale) style.unit.color.copy(alpha = 0.5f) else style.unit.color,
+                    style = unitStyle,
+                    modifier = Modifier.alignByBaseline(),
+                    color = metricColor(unitStyle, stale),
                 )
             }
         }
     }
 }
 
-private const val METRICS_PREVIEW_NOW = 10_000L
-
+@Preview(name = "Metric cards", showBackground = true)
 @Composable
-private fun RowerMetricsPreviewContent(
-    state: RowerUiState,
-    darkTheme: Boolean = false,
-) {
-    RadRowerTheme(darkTheme = darkTheme) {
-        RowerMetrics(
-            state = state,
-            now = METRICS_PREVIEW_NOW,
-        )
+private fun MetricCardsPreview() {
+    val now = 10_000L
+    RadRowerTheme {
+        Column {
+            PowerMetricCard(MetricReading(142.0, now), ConnectionState.STREAMING, now)
+            ResistanceMetricCard(MetricReading(15, now), ConnectionState.STREAMING, now)
+            CadenceMetricCard(MetricReading(26.0, now - 6_000), ConnectionState.STREAMING, now)
+            DistanceMetricCard(MetricReading(999.0, now), ConnectionState.STREAMING, now)
+            DistanceMetricCard(MetricReading(1_250.0, now), ConnectionState.STREAMING, now)
+        }
     }
-}
-
-@Preview(name = "All metrics available")
-@Composable
-private fun RowerMetricsAvailablePreview() {
-    RowerMetricsPreviewContent(
-        RowerUiState(
-            connection = ConnectionState.STREAMING,
-            readings =
-                RowerReadings(
-                    powerW = MetricReading(142.0, METRICS_PREVIEW_NOW),
-                    elapsedS = MetricReading(310.0, METRICS_PREVIEW_NOW),
-                    distanceM = MetricReading(1_250.0, METRICS_PREVIEW_NOW),
-                    heartRateBpm = MetricReading(128, METRICS_PREVIEW_NOW),
-                    cadenceSpm = MetricReading(26.0, METRICS_PREVIEW_NOW),
-                    paceSPer500M = MetricReading(132.0, METRICS_PREVIEW_NOW),
-                ),
-        ),
-    )
-}
-
-@Preview(name = "Waiting for data")
-@Composable
-private fun RowerMetricsWaitingPreview() {
-    RowerMetricsPreviewContent(RowerUiState(connection = ConnectionState.STREAMING))
-}
-
-@Preview(
-    name = "Mixed availability",
-    group = "Metrics",
-)
-@Composable
-private fun RowerMetricsMixedAvailabilityPreview() {
-    RowerMetricsPreviewContent(
-        state =
-            RowerUiState(
-                connection = ConnectionState.STREAMING,
-                readings =
-                    RowerReadings(
-                        powerW = MetricReading(142.0, METRICS_PREVIEW_NOW - 6_001),
-                        elapsedS = MetricReading(null, METRICS_PREVIEW_NOW),
-                        distanceM = MetricReading(1_250.0, METRICS_PREVIEW_NOW),
-                        cadenceSpm = MetricReading(26.0, METRICS_PREVIEW_NOW),
-                    ),
-            ),
-    )
 }

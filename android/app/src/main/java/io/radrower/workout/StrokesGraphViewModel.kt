@@ -6,12 +6,11 @@ import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.stateIn
 import java.util.logging.Logger
 
 private const val FRESHNESS_MS = 5_000L
@@ -23,7 +22,6 @@ internal class StrokesGraphViewModel(
     private val timeAxisSeconds: Float,
 ) {
     private val graphState = StrokesGraphState(timeAxisSeconds, now)
-    private val started = AtomicBoolean(false)
     private var active = false
     private var hasBeenActive = false
     private var newSessionPending = false
@@ -36,20 +34,15 @@ internal class StrokesGraphViewModel(
     private var lastRejectedPower: MetricReading<Double>? = null
     private var lastRejectedAverage: MetricReading<Double>? = null
 
-    val state = flow {
-        if (started.compareAndSet(false, true)) {
-            scope.launch {
-                rower.collectLatest { snapshot ->
-                    while (true) {
-                        val nextUpdate = update(snapshot, now()) ?: break
-                        delay(nextUpdate)
-                    }
-                }
+    val state: StateFlow<StrokesGraphState> = flow {
+        emit(graphState)
+        rower.collectLatest { snapshot ->
+            while (true) {
+                val nextUpdate = update(snapshot, now()) ?: break
+                delay(nextUpdate)
             }
         }
-        emit(graphState)
-        awaitCancellation()
-    }
+    }.stateIn(scope, SharingStarted.WhileSubscribed(), graphState)
 
     private fun update(rower: RowerUiState, time: Long): Long? {
         graphState.updateTimeAxis(timeAxisSeconds, time)

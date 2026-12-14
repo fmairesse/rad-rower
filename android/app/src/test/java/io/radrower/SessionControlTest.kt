@@ -15,6 +15,10 @@ import io.radrower.core.bluetooth.normalizeRowerMetrics
 import io.radrower.core.bluetooth.runCommandSteps
 import io.radrower.core.bluetooth.workoutActionStillValid
 import io.radrower.ui.formatMetric
+import io.radrower.workout.DistanceDisplay
+import io.radrower.workout.formatDistance
+import io.radrower.workout.isMetricStale
+import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -132,5 +136,29 @@ class SessionControlTest {
         assertEquals("—", formatMetric("powerW", null))
         assertEquals("1", formatMetric("resistanceLevel", 1))
         assertEquals("25", formatMetric("cadenceSpm", 24.6))
+    }
+
+    @Test fun distanceFormattingSwitchesUnitsAndRoundsKilometers() {
+        assertEquals(DistanceDisplay("—", null, "m"), formatDistance(null, Locale.US))
+        assertEquals(DistanceDisplay("999", null, "m"), formatDistance(999.0, Locale.US))
+        assertEquals(DistanceDisplay("1", ".00", "km"), formatDistance(1_000.0, Locale.US))
+        assertEquals(DistanceDisplay("1", ".26", "km"), formatDistance(1_255.0, Locale.US))
+        assertEquals(DistanceDisplay("2", ".00", "km"), formatDistance(1_999.0, Locale.US))
+        assertEquals(DistanceDisplay("1", ",25", "km"), formatDistance(1_250.0, Locale.FRANCE))
+    }
+
+    @Test fun metricStaleStateRespectsTheFreshnessBoundaryAndConnection() {
+        val reading = MetricReading(142.0, 1_000)
+        assertEquals(false, isMetricStale(reading, ConnectionState.STREAMING, 6_000))
+        assertEquals(true, isMetricStale(reading, ConnectionState.STREAMING, 6_001))
+        assertEquals(true, isMetricStale(reading, ConnectionState.DISCONNECTED, 1_000))
+    }
+
+    @Test fun metricStaleStateDistinguishesMissingAndUnavailableReadings() {
+        assertEquals(false, isMetricStale(null, ConnectionState.DISCONNECTED, 10_000))
+        val unavailable = MetricReading<Int>(null, 1_000)
+        assertEquals(false, isMetricStale(unavailable, ConnectionState.STREAMING, 6_000))
+        assertEquals(true, isMetricStale(unavailable, ConnectionState.STREAMING, 6_001))
+        assertEquals(true, isMetricStale(unavailable, ConnectionState.DISCONNECTED, 1_000))
     }
 }

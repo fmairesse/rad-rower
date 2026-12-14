@@ -14,6 +14,9 @@ of copying implementation detail into these notes.
 
 Use the narrowest relevant test. From the repository root:
 
+Do not add tests that assert layout geometry, such as exact positions, sizes, or
+alignment. Use previews to inspect layout changes; test UI behavior instead.
+
 ```sh
 android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest
 node --experimental-default-type=module --test web/*.test.js

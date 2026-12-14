@@ -7,6 +7,7 @@ import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.bluetooth.WorkoutAction
 import io.radrower.workout.BluetoothAvailability
+import io.radrower.workout.DistanceMetricCard
 import io.radrower.workout.StrokesGraphState
 import io.radrower.workout.WorkoutControlState
 import io.radrower.workout.workoutScreenState
@@ -38,6 +39,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.text.DecimalFormatSymbols
+import java.text.NumberFormat
 import kotlin.math.abs
 
 class RowerScreenTest {
@@ -390,6 +393,30 @@ class RowerScreenTest {
         compose.runOnIdle { assertEquals(1, strokesGraphState.subscriptionCount.value) }
         compose.onNodeWithTag("strokesGraph").performTouchInput { click(center) }
         compose.runOnIdle { assertEquals(1, pauses) }
+    }
+
+    @Test fun distanceCardSwitchesUnitsAndDisplaysSeparateFraction() {
+        val now = SystemClock.elapsedRealtime()
+        var reading by mutableStateOf<MetricReading<Double>?>(MetricReading(999.0, now))
+        compose.setContent {
+            DistanceMetricCard(reading, ConnectionState.STREAMING, now)
+        }
+
+        val integerFormat = NumberFormat.getIntegerInstance()
+        val separator = DecimalFormatSymbols.getInstance().decimalSeparator
+        compose.onNodeWithText(integerFormat.format(999)).assertIsDisplayed()
+        compose.onNodeWithText("m").assertIsDisplayed()
+
+        compose.runOnIdle { reading = MetricReading(1_256.0, now) }
+        compose.onNodeWithText(integerFormat.format(1)).assertIsDisplayed()
+        compose.onNodeWithText("$separator${integerFormat.format(26)}").assertIsDisplayed()
+        compose.onNodeWithText("km").assertIsDisplayed()
+        compose.onNodeWithText("m").assertDoesNotExist()
+
+        compose.runOnIdle { reading = null }
+        compose.onNodeWithText("—").assertIsDisplayed()
+        compose.onNodeWithText("m").assertIsDisplayed()
+        compose.onNodeWithText("km").assertDoesNotExist()
     }
 
     @Test fun displaysSelectedMetricsAndTheirAvailability() {

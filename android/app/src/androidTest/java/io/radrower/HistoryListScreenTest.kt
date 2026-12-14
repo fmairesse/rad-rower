@@ -1,34 +1,17 @@
 package io.radrower
 
-import io.radrower.core.bluetooth.ConnectionState
-import io.radrower.core.bluetooth.MetricReading
-import io.radrower.core.bluetooth.RowerReadings
-import io.radrower.core.bluetooth.RowerUiState
-import io.radrower.core.bluetooth.SessionState
-import io.radrower.core.bluetooth.WorkoutAction
-import io.radrower.core.data.Workout
-import io.radrower.core.data.WorkoutSummary
-import io.radrower.ui.formatMetric
-import io.radrower.history.list.HistoryListScreen
-import io.radrower.history.list.HistoryReadState
-import io.radrower.home.HomeScreen
-import io.radrower.navigation.RadRowerScreens as AppRadRowerScreens
-import io.radrower.workout.BluetoothAvailability
-import io.radrower.workout.StrokesGraphState
-import io.radrower.workout.WorkoutControlState
-import io.radrower.workout.workoutScreenState
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -39,29 +22,54 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
+import io.radrower.core.bluetooth.ConnectionState
+import io.radrower.core.bluetooth.MetricReading
+import io.radrower.core.bluetooth.RowerReadings
+import io.radrower.core.bluetooth.RowerUiState
+import io.radrower.core.bluetooth.SessionState
+import io.radrower.core.bluetooth.WorkoutAction
+import io.radrower.core.data.Workout
+import io.radrower.core.data.WorkoutSummary
+import io.radrower.history.list.HistoryListScreen
+import io.radrower.history.list.HistoryReadState
+import io.radrower.home.HomeScreen
+import io.radrower.ui.formatMetric
+import io.radrower.workout.BluetoothAvailability
+import io.radrower.workout.StrokesGraphState
+import io.radrower.workout.WorkoutControlState
+import io.radrower.workout.workoutScreenState
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
-import java.time.Instant
 import java.text.DateFormat
+import java.time.Instant
 import java.util.Date
 import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
+import io.radrower.navigation.RadRowerScreens as AppRadRowerScreens
 
 class HistoryListScreenTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun sessionReadings(code: Int, receivedAt: Long) =
-        RowerReadings(sessionState = MetricReading(SessionState.fromCode(code), receivedAt))
+    private fun sessionReadings(
+        code: Int,
+        receivedAt: Long,
+    ) = RowerReadings(sessionState = MetricReading(SessionState.fromCode(code), receivedAt))
 
     private fun workout(
         id: String,
         timestamp: Long = 1_700_000_000_000,
     ) = Workout(
-        localId = when (id) { "one" -> 1L; "two" -> 2L; "active" -> 3L; else -> id.hashCode().toLong() }, remoteId = id,
+        localId =
+            when (id) {
+                "one" -> 1L
+                "two" -> 2L
+                "active" -> 3L
+                else -> id.hashCode().toLong()
+            },
+        remoteId = id,
         startedAt = Instant.ofEpochMilli(timestamp),
         endedAt = Instant.ofEpochMilli(timestamp + 3_723_000),
         status = "completed",
@@ -127,17 +135,19 @@ class HistoryListScreenTest {
         val now = SystemClock.elapsedRealtime()
         AppRadRowerScreens(
             state = state,
-            workoutState = workoutScreenState(
-                state,
-                BluetoothAvailability(permissionGranted, bluetoothEnabled, bluetoothAvailable),
-                now,
-                control = if (state.controlling && state.sessionState(now) == SessionState.IN_PROGRESS) {
-                    WorkoutControlState(pending = WorkoutAction.PAUSE)
-                } else {
-                    WorkoutControlState()
-                },
-            ),
-            strokesGraphState = remember { flowOf(StrokesGraphState(12f)) },
+            workoutState =
+                workoutScreenState(
+                    state,
+                    BluetoothAvailability(permissionGranted, bluetoothEnabled, bluetoothAvailable),
+                    now,
+                    control =
+                        if (state.controlling && state.sessionState(now) == SessionState.IN_PROGRESS) {
+                            WorkoutControlState(pending = WorkoutAction.PAUSE)
+                        } else {
+                            WorkoutControlState()
+                        },
+                ),
+            strokesGraphState = remember { MutableStateFlow(StrokesGraphState(12f)) },
             permissionGranted = permissionGranted,
             bluetoothEnabled = bluetoothEnabled,
             bluetoothAvailable = bluetoothAvailable,
@@ -184,11 +194,16 @@ class HistoryListScreenTest {
                 )
             }
 
-            val localDate = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                .format(Date.from(instant))
-            val utcDate = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }.format(Date.from(instant))
+            val localDate =
+                DateFormat
+                    .getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                    .format(Date.from(instant))
+            val utcDate =
+                DateFormat
+                    .getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                    .apply {
+                        timeZone = TimeZone.getTimeZone("UTC")
+                    }.format(Date.from(instant))
             assertNotEquals(localDate, utcDate)
             compose.onNodeWithText(localDate).assertIsDisplayed()
             compose.onNodeWithText(utcDate).assertDoesNotExist()
@@ -220,7 +235,11 @@ class HistoryListScreenTest {
         compose.setContent {
             HistoryListScreen(emptyList(), null, exportEnabled = enabled, onExportEnabledChange = { enabled = it }, onDeleteWorkout = {})
         }
-        compose.onNodeWithTag("healthConnectExportSwitch").assertIsOff().performClick().assertIsOn()
+        compose
+            .onNodeWithTag("healthConnectExportSwitch")
+            .assertIsOff()
+            .performClick()
+            .assertIsOn()
         compose.onNodeWithTag("healthConnectExportSwitch").performClick().assertIsOff()
     }
 
@@ -363,10 +382,11 @@ class HistoryListScreenTest {
         compose.onNodeWithText("Restart").assertIsNotEnabled()
         compose.runOnIdle {
             assertEquals(1, pauses)
-            state = state.copy(
-                controlling = false,
-                readings = sessionReadings(3, SystemClock.elapsedRealtime()),
-            )
+            state =
+                state.copy(
+                    controlling = false,
+                    readings = sessionReadings(3, SystemClock.elapsedRealtime()),
+                )
         }
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
@@ -442,10 +462,11 @@ class HistoryListScreenTest {
         var stops = 0
         compose.setContent {
             RadRowerScreens(
-                state = RowerUiState(
-                    connection = ConnectionState.SCANNING,
-                    workoutActive = true,
-                ),
+                state =
+                    RowerUiState(
+                        connection = ConnectionState.SCANNING,
+                        workoutActive = true,
+                    ),
                 permissionGranted = true,
                 bluetoothEnabled = true,
                 bluetoothAvailable = true,
@@ -577,27 +598,30 @@ class HistoryListScreenTest {
         compose.onAllNodesWithText("Bluetooth not connected").assertCountEquals(0)
         compose.runOnIdle {
             assertEquals(1, attempts)
-            state = RowerUiState(
-                connection = ConnectionState.STREAMING,
-            )
+            state =
+                RowerUiState(
+                    connection = ConnectionState.STREAMING,
+                )
         }
         compose.onNodeWithText("Starting workout…").assertIsDisplayed()
         compose.onNodeWithText("Session").assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, starts.get()) }
         compose.runOnIdle {
-            state = state.copy(
-                readings = sessionReadings(1, SystemClock.elapsedRealtime()),
-            )
+            state =
+                state.copy(
+                    readings = sessionReadings(1, SystemClock.elapsedRealtime()),
+                )
         }
         compose.waitUntil(timeoutMillis = 5_000) {
             starts.get() == 1
         }
         compose.onNodeWithText("Session").assertDoesNotExist()
         compose.runOnIdle {
-            state = state.copy(
-                readings = sessionReadings(2, SystemClock.elapsedRealtime()),
-                workoutActive = true,
-            )
+            state =
+                state.copy(
+                    readings = sessionReadings(2, SystemClock.elapsedRealtime()),
+                    workoutActive = true,
+                )
         }
         compose.waitUntil(timeoutMillis = 5_000) {
             compose.onAllNodesWithTag("dashboardGrid").fetchSemanticsNodes().isNotEmpty()
@@ -665,11 +689,12 @@ class HistoryListScreenTest {
         compose.runOnIdle { assertEquals(1, enableRequests) }
         compose.runOnIdle {
             bluetoothEnabled = true
-            state = RowerUiState(
-                connection = ConnectionState.STREAMING,
-                readings = sessionReadings(2, SystemClock.elapsedRealtime()),
-                workoutActive = true,
-            )
+            state =
+                RowerUiState(
+                    connection = ConnectionState.STREAMING,
+                    readings = sessionReadings(2, SystemClock.elapsedRealtime()),
+                    workoutActive = true,
+                )
         }
         compose.waitUntil(timeoutMillis = 5_000) {
             compose.onAllNodesWithTag("dashboardGrid").fetchSemanticsNodes().isNotEmpty()

@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,22 +35,28 @@ internal const val STROKES_GRAPH_TIME_AXIS_SECONDS = 12f
 internal const val STROKES_GRAPH_INITIAL_MAX_POWER_WATTS = 300f
 private const val HALO_DURATION_MS = 600L
 
-internal data class GraphStroke(val timeMillis: Long, val powerWatts: Float)
+internal data class GraphStroke(
+    val timeMillis: Long,
+    val powerWatts: Float,
+)
 
 internal class StrokesGraphState(
     timeAxisSeconds: Float,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) {
-    private val mutableStrokes = mutableStateListOf<GraphStroke>()
-    internal val strokes: List<GraphStroke> get() = mutableStrokes
-    internal var peakPowerWatts by mutableStateOf(0f)
+    internal val strokes: List<GraphStroke>
+        field = mutableStateListOf<GraphStroke>()
+    internal var peakPowerWatts by mutableFloatStateOf(0f)
         private set
     internal var averagePowerWatts by mutableStateOf<Float?>(null)
         private set
     private var lastStrokeTime: Long? = null
     private var retentionSeconds = validAxisLength(timeAxisSeconds)
 
-    fun addStroke(powerWatts: Float, timeMillis: Long = clock()) {
+    fun addStroke(
+        powerWatts: Float,
+        timeMillis: Long = clock(),
+    ) {
         require(powerWatts.isFinite() && powerWatts >= 0f) {
             "Stroke power must be finite and non-negative"
         }
@@ -58,14 +65,14 @@ internal class StrokesGraphState(
         require(timeMillis <= now && (previousTime == null || timeMillis >= previousTime)) {
             "Stroke timestamps must be ordered and not in the future"
         }
-        mutableStrokes.add(GraphStroke(timeMillis, powerWatts))
+        strokes.add(GraphStroke(timeMillis, powerWatts))
         peakPowerWatts = maxOf(peakPowerWatts, powerWatts)
         lastStrokeTime = timeMillis
         discardExpired(now)
     }
 
     fun reset() {
-        mutableStrokes.clear()
+        strokes.clear()
         peakPowerWatts = 0f
         averagePowerWatts = null
         lastStrokeTime = null
@@ -79,7 +86,10 @@ internal class StrokesGraphState(
         if (powerWatts != null) peakPowerWatts = maxOf(peakPowerWatts, powerWatts)
     }
 
-    internal fun updateTimeAxis(timeAxisSeconds: Float, now: Long) {
+    internal fun updateTimeAxis(
+        timeAxisSeconds: Float,
+        now: Long,
+    ) {
         retentionSeconds = validAxisLength(timeAxisSeconds)
         discardExpired(now)
     }
@@ -88,10 +98,10 @@ internal class StrokesGraphState(
 
     private fun discardExpired(now: Long) {
         val windowMillis = retentionSeconds.toDouble() * 1_000.0
-        while (mutableStrokes.isNotEmpty() &&
-            now.toDouble() - mutableStrokes.first().timeMillis.toDouble() > windowMillis
+        while (strokes.isNotEmpty() &&
+            now.toDouble() - strokes.first().timeMillis.toDouble() > windowMillis
         ) {
-            mutableStrokes.removeAt(0)
+            strokes.removeAt(0)
         }
     }
 }
@@ -135,7 +145,7 @@ internal fun StrokesGraph(
             state.strokes.forEach { stroke ->
                 val ageMillis = now.toDouble() - stroke.timeMillis.toDouble()
                 val x = strokesGraphX(ageMillis, timeAxisSeconds, width)
-                if (x >= 0f && x <= width) {
+                if (x in 0f..width) {
                     val top = height * (1f - (stroke.powerWatts / maxPower).toFloat())
                     val start = Offset(x, height)
                     val end = Offset(x, top)
@@ -158,30 +168,38 @@ internal fun StrokesGraph(
                     strokeWidth = axisWidth,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())),
                 )
-                val label = textMeasurer.measure(
-                    formatStrokesGraphAverage(average),
-                    style = labelStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    constraints = Constraints(maxWidth = width.roundToInt().coerceAtLeast(0)),
-                )
+                val label =
+                    textMeasurer.measure(
+                        formatStrokesGraphAverage(average),
+                        style = labelStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        constraints = Constraints(maxWidth = width.roundToInt().coerceAtLeast(0)),
+                    )
                 drawText(
                     label,
                     color = axisColor,
-                    topLeft = Offset(
-                        0f,
-                        strokesGraphAverageLabelY(y, height, label.size.height.toFloat()),
-                    ),
+                    topLeft =
+                        Offset(
+                            0f,
+                            strokesGraphAverageLabelY(y, height, label.size.height.toFloat()),
+                        ),
                 )
             }
         }
     }
 }
 
-internal fun strokesGraphX(ageMillis: Double, timeAxisSeconds: Float, width: Float): Float =
-    (width * (STROKES_GRAPH_CURRENT_POSITION - ageMillis / (validAxisLength(timeAxisSeconds) * 1_000.0))).toFloat()
+internal fun strokesGraphX(
+    ageMillis: Double,
+    timeAxisSeconds: Float,
+    width: Float,
+): Float = (width * (STROKES_GRAPH_CURRENT_POSITION - ageMillis / (validAxisLength(timeAxisSeconds) * 1_000.0))).toFloat()
 
-internal fun strokesGraphMaxPower(initialMaxPowerWatts: Float, peakPowerWatts: Float): Double {
+internal fun strokesGraphMaxPower(
+    initialMaxPowerWatts: Float,
+    peakPowerWatts: Float,
+): Double {
     validAxisLength(initialMaxPowerWatts)
     require(peakPowerWatts.isFinite() && peakPowerWatts >= 0f) {
         "Peak power must be finite and non-negative"
@@ -191,12 +209,16 @@ internal fun strokesGraphMaxPower(initialMaxPowerWatts: Float, peakPowerWatts: F
 
 internal fun strokesGraphHaloAlpha(ageMillis: Double): Float =
     when {
-        ageMillis < 0.0 || ageMillis >= HALO_DURATION_MS -> 0f
+        ageMillis !in 0.0..<600.0 -> 0f
         ageMillis <= HALO_DURATION_MS / 2.0 -> (ageMillis / (HALO_DURATION_MS / 2.0)).toFloat()
         else -> ((HALO_DURATION_MS - ageMillis) / (HALO_DURATION_MS / 2.0)).toFloat()
     }
 
-internal fun strokesGraphAverageLabelY(lineY: Float, height: Float, labelHeight: Float): Float {
+internal fun strokesGraphAverageLabelY(
+    lineY: Float,
+    height: Float,
+    labelHeight: Float,
+): Float {
     val desired = if (lineY >= height - lineY) lineY - labelHeight else lineY
     return desired.coerceIn(0f, (height - labelHeight).coerceAtLeast(0f))
 }
@@ -208,13 +230,11 @@ private fun validAxisLength(value: Float): Float {
     return value
 }
 
-@Preview(name = "Strokes graph - light")
-@Preview(name = "Strokes graph - dark", uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun StrokesGraphPreview() {
-    val state = remember {
+internal fun rememberStrokesGraphPreviewState(): StrokesGraphState =
+    remember {
         val now = SystemClock.elapsedRealtime()
-        StrokesGraphState(timeAxisSeconds = 12f).apply {
+        StrokesGraphState(timeAxisSeconds = STROKES_GRAPH_TIME_AXIS_SECONDS).apply {
             addStroke(230f, now - 6_000)
             addStroke(310f, now - 4_500)
             addStroke(550f, now - 3_000)
@@ -223,6 +243,12 @@ private fun StrokesGraphPreview() {
             updateAveragePower(340f)
         }
     }
+
+@Preview(name = "Strokes graph - light")
+@Preview(name = "Strokes graph - dark", uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+internal fun StrokesGraphPreview() {
+    val state = rememberStrokesGraphPreviewState()
     RadRowerTheme {
         StrokesGraph(
             timeAxisSeconds = 12f,

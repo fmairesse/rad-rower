@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,8 +62,11 @@ class StrokesGraphViewModelTest {
     @Test fun startsOnlyWhenObservedAndContinuesAfterObserversLeave() = runTest {
         val fixture = Fixture(this)
         fixture.publish(power = fixture.reading(100.0))
+        val initialState = fixture.viewModel.state.value
         assertEquals(0, fixture.rower.subscriptionCount.value)
+        assertTrue(initialState.strokes.isEmpty())
         val first = fixture.subscribe()
+        assertSame(initialState, fixture.graph())
         assertEquals(1, fixture.rower.subscriptionCount.value)
         assertEquals(listOf(100f), fixture.graph().strokes.map { it.powerWatts })
         val second = fixture.subscribe()
