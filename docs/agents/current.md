@@ -13,6 +13,8 @@ with Python/Bleak are the protocol reference for the Android and web clients.
 - Android has a Compose UI, a foreground BLE tracking service, Room workout
   storage, and optional Health Connect export. The current service lifecycle and
   export still need real-device validation.
+- Workout metrics use downloadable Google Fonts at runtime. Compose previews use
+  system fonts and retain the editor's font resolver; downloading is unavailable there.
 - Pause/resume request state lives in `RowerViewModel`, with request-correlated
   results from the tracking service and BLE confirmation from session telemetry.
   It survives screen recreation/navigation while those owners remain alive, but

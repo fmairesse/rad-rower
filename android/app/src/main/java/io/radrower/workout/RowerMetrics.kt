@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,7 +24,10 @@ import io.radrower.R
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.MetricReading
 import io.radrower.ui.formatMetric
+import io.radrower.ui.theme.MainMetricFontFamily
 import io.radrower.ui.theme.RadRowerTheme
+import io.radrower.ui.theme.RegularMetricFontFamily
+import io.radrower.ui.theme.previewSafeFontFamily
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.DecimalFormatSymbols
@@ -73,8 +77,9 @@ internal fun DistanceMetricCard(
 ) {
     val stale = isMetricStale(reading, connection, now)
     val distance = formatDistance(reading?.value)
-    val valueStyle = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
-    val unitStyle = TextStyle(fontSize = 20.sp)
+    val fontFamily = previewSafeFontFamily(RegularMetricFontFamily)
+    val valueStyle = TextStyle(fontFamily = fontFamily, fontSize = 40.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val unitStyle = TextStyle(fontFamily = fontFamily, fontSize = 20.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
         Icon(
             painterResource(R.drawable.ic_distance),
@@ -116,7 +121,7 @@ internal fun ResistanceMetricCard(
     modifier: Modifier = Modifier,
 ) {
     val stale = isMetricStale(reading, connection, now)
-    val valueStyle = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum")
+    val valueStyle = TextStyle(fontFamily = previewSafeFontFamily(RegularMetricFontFamily), fontSize = 40.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum")
     Column(modifier = modifier) {
         Icon(
             painterResource(R.drawable.ic_resistance),
@@ -141,15 +146,18 @@ internal fun PowerMetricCard(
     modifier: Modifier = Modifier,
 ) {
     val stale = isMetricStale(reading, connection, now)
-    val valueStyle = TextStyle(fontSize = 120.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
-    val unitStyle = TextStyle(fontSize = 20.sp)
+    val fontFamily = previewSafeFontFamily(MainMetricFontFamily)
+    val valueStyle = TextStyle(fontFamily = fontFamily, fontSize = 120.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val unitStyle = TextStyle(fontFamily = fontFamily, fontSize = 20.sp)
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = modifier) {
         Text(
             formatMetric("powerW", reading?.value),
             style = valueStyle,
             fontStyle = metricFontStyle(stale),
             color = metricColor(valueStyle, stale),
-            modifier = Modifier.alignByBaseline(),
+            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 120.sp),
+            maxLines = 1,
+            modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
         )
         Text(
             "W",
@@ -168,8 +176,9 @@ internal fun CadenceMetricCard(
     modifier: Modifier = Modifier,
 ) {
     val stale = isMetricStale(reading, connection, now)
-    val valueStyle = TextStyle(fontSize = 80.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
-    val unitStyle = TextStyle(fontSize = 20.sp)
+    val fontFamily = previewSafeFontFamily(MainMetricFontFamily)
+    val valueStyle = TextStyle(fontFamily = fontFamily, fontSize = 80.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val unitStyle = TextStyle(fontFamily = fontFamily, fontSize = 20.sp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -177,7 +186,9 @@ internal fun CadenceMetricCard(
                 style = valueStyle,
                 fontStyle = metricFontStyle(stale),
                 color = metricColor(valueStyle, stale),
-                modifier = Modifier.alignByBaseline(),
+                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 80.sp),
+                maxLines = 1,
+                modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
             )
             Text(
                 "str/min",
@@ -200,8 +211,9 @@ internal fun <T> BasicMetricCard(
     modifier: Modifier = Modifier,
 ) {
     val stale = isMetricStale(reading, connection, now)
-    val valueStyle = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
-    val unitStyle = TextStyle(fontSize = 20.sp)
+    val fontFamily = previewSafeFontFamily(RegularMetricFontFamily)
+    val valueStyle = TextStyle(fontFamily = fontFamily, fontSize = 40.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val unitStyle = TextStyle(fontFamily = fontFamily, fontSize = 20.sp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
         if (icon != null) {
             Icon(

@@ -7,33 +7,44 @@ import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.bluetooth.WorkoutAction
 import io.radrower.workout.BluetoothAvailability
+import io.radrower.workout.CadenceMetricCard
 import io.radrower.workout.DistanceMetricCard
+import io.radrower.workout.PowerMetricCard
+import io.radrower.workout.ResistanceMetricCard
 import io.radrower.workout.StrokesGraphState
 import io.radrower.workout.WorkoutControlState
 import io.radrower.workout.workoutScreenState
 import io.radrower.workout.RowerScreen as WorkoutRowerScreen
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import io.radrower.ui.theme.MainMetricFontFamily
+import io.radrower.ui.theme.RadRowerTheme
+import io.radrower.ui.theme.RegularMetricFontFamily
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,7 +52,6 @@ import org.junit.Test
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
-import kotlin.math.abs
 
 class RowerScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -395,11 +405,64 @@ class RowerScreenTest {
         compose.runOnIdle { assertEquals(1, pauses) }
     }
 
+    @Test fun metricPreviewsUseSystemFontsWithoutDownloading() {
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                RadRowerTheme {
+                    Column {
+                        PowerMetricCard(MetricReading(142.0, 0L), ConnectionState.STREAMING, 0L)
+                        DistanceMetricCard(MetricReading(999.0, 0L), ConnectionState.STREAMING, 0L)
+                    }
+                }
+            }
+        }
+
+        for (text in listOf("142", "W", "999", "m")) {
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                it(results)
+            }
+            assertEquals(FontFamily.Default, results.single().layoutInput.style.fontFamily)
+        }
+    }
+
     @Test fun distanceCardSwitchesUnitsAndDisplaysSeparateFraction() {
         val now = SystemClock.elapsedRealtime()
         var reading by mutableStateOf<MetricReading<Double>?>(MetricReading(999.0, now))
         compose.setContent {
             DistanceMetricCard(reading, ConnectionState.STREAMING, now)
+        }
+
+        @Test fun workoutMetricFontsKeepLargeValuesOnOneLine() {
+            val now = SystemClock.elapsedRealtime()
+            compose.setContent {
+                RadRowerTheme {
+                    Column {
+                        PowerMetricCard(MetricReading(888.0, now), ConnectionState.STREAMING, now, Modifier.requiredWidth(250.dp))
+                        CadenceMetricCard(MetricReading(88.0, now), ConnectionState.STREAMING, now, Modifier.requiredWidth(250.dp))
+                        ResistanceMetricCard(MetricReading(15, now), ConnectionState.STREAMING, now)
+                        DistanceMetricCard(MetricReading(999.0, now), ConnectionState.STREAMING, now)
+                    }
+                }
+            }
+
+            fun layout(text: String): TextLayoutResult {
+                val results = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                    it(results)
+                }
+                return results.single()
+            }
+
+            for (text in listOf("888", "88")) {
+                val result = layout(text)
+                assertEquals(MainMetricFontFamily, result.layoutInput.style.fontFamily)
+                assertEquals(1, result.lineCount)
+                assertTrue(!result.hasVisualOverflow)
+            }
+            for (text in listOf("15", "999")) {
+                assertEquals(RegularMetricFontFamily, layout(text).layoutInput.style.fontFamily)
+            }
         }
 
         val integerFormat = NumberFormat.getIntegerInstance()
