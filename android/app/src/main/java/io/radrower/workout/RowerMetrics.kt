@@ -1,20 +1,25 @@
 package io.radrower.workout
 
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -23,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import io.radrower.R
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.MetricReading
+import io.radrower.ui.RadRowerCard
 import io.radrower.ui.formatMetric
 import io.radrower.ui.theme.MetricFontFamily
 import io.radrower.ui.theme.RadRowerTheme
@@ -51,7 +57,10 @@ internal data class DistanceDisplay(
     val unit: String,
 )
 
-internal fun formatDistance(distanceM: Double?, locale: Locale = Locale.getDefault()): DistanceDisplay {
+internal fun formatDistance(
+    distanceM: Double?,
+    locale: Locale = Locale.getDefault(),
+): DistanceDisplay {
     val formatter = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }
     if (distanceM == null) return DistanceDisplay("—", null, "m")
     if (!distanceM.isFinite() || distanceM < 1_000.0) {
@@ -75,18 +84,16 @@ internal fun DistanceMetricCard(
 ) {
     val stale = isMetricStale(reading, connection, now)
     val distance = formatDistance(reading?.value)
-    val valueStyle = TextStyle(fontFamily = MetricFontFamily, fontSize = 40.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val valueStyle =
+        TextStyle(fontFamily = MetricFontFamily, fontSize = 42.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
     val unitStyle = TextStyle(fontSize = 20.sp)
-    val fractionStyle = unitStyle.copy(fontFamily = MetricFontFamily)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
-        Icon(
-            painterResource(R.drawable.ic_distance),
-            contentDescription = null,
-            modifier = Modifier.size(35.dp).align(Alignment.CenterVertically),
-        )
-        Row(verticalAlignment = Alignment.Bottom) {
+    val fractionStyle =
+        TextStyle(fontFamily = MetricFontFamily, fontSize = 35.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+
+    RadRowerCard(modifier = modifier) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
             Text(
-                distance.whole,
+                if (distance.fraction == null) distance.whole.padStart(3, ' ') else distance.whole,
                 style = valueStyle,
                 fontStyle = metricFontStyle(stale),
                 color = metricColor(valueStyle, stale),
@@ -119,19 +126,46 @@ internal fun ResistanceMetricCard(
     modifier: Modifier = Modifier,
 ) {
     val stale = isMetricStale(reading, connection, now)
-    val valueStyle = TextStyle(fontFamily = MetricFontFamily, fontSize = 40.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum")
-    Column(modifier = modifier) {
+    val valueStyle =
+        TextStyle(fontFamily = MetricFontFamily, fontSize = 30.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), modifier = modifier) {
         Icon(
             painterResource(R.drawable.ic_resistance),
             contentDescription = null,
-            modifier = Modifier.size(25.dp).align(Alignment.CenterHorizontally),
+            modifier = Modifier.size(25.dp).align(Alignment.CenterVertically),
         )
         Text(
-            formatMetric("resistance", reading?.value),
+            formatMetric("resistance", reading?.value).padStart(2, ' '),
             style = valueStyle,
             fontStyle = metricFontStyle(stale),
             color = metricColor(valueStyle, stale),
-            modifier= Modifier.align(Alignment.CenterHorizontally),
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+    }
+}
+
+@Composable
+internal fun StrokeCountMetricCard(
+    reading: MetricReading<Double>?,
+    connection: ConnectionState,
+    now: Long,
+    modifier: Modifier = Modifier,
+) {
+    val stale = isMetricStale(reading, connection, now)
+    val valueStyle =
+        TextStyle(fontFamily = MetricFontFamily, fontSize = 30.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum")
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(
+            painterResource(R.drawable.ic_strokecount),
+            contentDescription = null,
+            modifier = Modifier.size(25.dp).align(Alignment.CenterVertically),
+        )
+        Text(
+            formatMetric("strokecount", reading?.value),
+            style = valueStyle,
+            fontStyle = metricFontStyle(stale),
+            color = metricColor(valueStyle, stale),
+            modifier = Modifier.align(Alignment.CenterVertically),
         )
     }
 }
@@ -144,24 +178,45 @@ internal fun PowerMetricCard(
     modifier: Modifier = Modifier,
 ) {
     val stale = isMetricStale(reading, connection, now)
-    val valueStyle = TextStyle(fontFamily = MetricFontFamily, fontSize = 120.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
-    val unitStyle = TextStyle(fontSize = 20.sp)
-    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = modifier) {
-        Text(
-            formatMetric("powerW", reading?.value),
-            style = valueStyle,
-            fontStyle = metricFontStyle(stale),
-            color = metricColor(valueStyle, stale),
-            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 120.sp),
-            maxLines = 1,
-            modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+    val valueStyle =
+        TextStyle(
+            fontFamily = MetricFontFamily,
+            fontSize = 130.sp,
+            fontWeight = FontWeight.Bold,
+            fontFeatureSettings = "tnum",
         )
-        Text(
-            "W",
-            style = unitStyle,
-            color = metricColor(unitStyle, stale),
-            modifier = Modifier.alignByBaseline(),
-        )
+    val unitStyle = TextStyle(fontSize = 40.sp)
+    RadRowerCard(modifier = modifier) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                " ",
+                style = unitStyle,
+                modifier = Modifier.alignByBaseline(),
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+            ) {
+                Text(
+                    formatMetric("powerW", reading?.value).padStart(3, ' '),
+                    style = valueStyle,
+                    fontStyle = metricFontStyle(stale),
+                    color = metricColor(valueStyle, stale),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 120.sp),
+                    maxLines = 1,
+                )
+            }
+            Text(
+                "W",
+                style = unitStyle,
+                color = metricColor(unitStyle, stale),
+                modifier = Modifier.alignByBaseline(),
+            )
+        }
     }
 }
 
@@ -173,10 +228,21 @@ internal fun CadenceMetricCard(
     modifier: Modifier = Modifier,
 ) {
     val stale = isMetricStale(reading, connection, now)
-    val valueStyle = TextStyle(fontFamily = MetricFontFamily, fontSize = 80.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
-    val unitStyle = TextStyle(fontSize = 20.sp)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    val valueStyle =
+        TextStyle(
+            fontFamily = MetricFontFamily,
+            fontSize = 80.sp,
+            fontWeight = FontWeight.Bold,
+            fontFeatureSettings = "tnum",
+        )
+    val unitStyle = TextStyle(fontSize = 30.sp)
+    RadRowerCard(modifier = modifier) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("   ", style = unitStyle)
             Text(
                 formatMetric("cadenceSpm", reading?.value),
                 style = valueStyle,
@@ -184,10 +250,10 @@ internal fun CadenceMetricCard(
                 color = metricColor(valueStyle, stale),
                 autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 80.sp),
                 maxLines = 1,
-                modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                modifier = Modifier.alignByBaseline(),
             )
             Text(
-                "str/min",
+                "spm",
                 style = unitStyle,
                 color = metricColor(unitStyle, stale),
                 modifier = Modifier.alignByBaseline(),
@@ -196,41 +262,101 @@ internal fun CadenceMetricCard(
     }
 }
 
+@Preview(name = "Cadence value centering", widthDp = 360, showBackground = true)
 @Composable
-internal fun <T> BasicMetricCard(
-    key: String,
-    @DrawableRes icon: Int?,
-    reading: MetricReading<T>?,
-    unit: String?,
+private fun CadenceMetricCardPreview() {
+    RadRowerTheme {
+        Column {
+            for (value in listOf(null, 9.0, 26.0, 100.0)) {
+                CadenceMetricCard(
+                    reading = MetricReading(value, 0L),
+                    connection = ConnectionState.STREAMING,
+                    now = 0L,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MinutesMetricCard(
+    reading: MetricReading<Double>?,
     connection: ConnectionState,
     now: Long,
     modifier: Modifier = Modifier,
+    unit: String? = null,
 ) {
     val stale = isMetricStale(reading, connection, now)
-    val valueStyle = TextStyle(fontFamily = MetricFontFamily, fontSize = 40.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val valueStyle =
+        TextStyle(fontFamily = MetricFontFamily, fontSize = 42.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
     val unitStyle = TextStyle(fontSize = 20.sp)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
-        if (icon != null) {
-            Icon(
-                painterResource(icon),
-                contentDescription = null,
-                modifier = Modifier.size(35.dp).align(Alignment.CenterVertically),
-            )
+    val normalFontFamily = LocalTextStyle.current.fontFamily ?: FontFamily.Default
+    val value =
+        buildAnnotatedString {
+            val formatted = formatMetric("elapsedS", reading?.value)
+            append(formatted)
+            val separator = formatted.indexOf('′')
+            if (separator >= 0) {
+                addStyle(SpanStyle(fontFamily = normalFontFamily), separator, separator + 1)
+            }
         }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+
+    RadRowerCard(modifier = modifier) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Text(
-                formatMetric(key, reading?.value),
+                value,
                 style = valueStyle,
                 fontStyle = metricFontStyle(stale),
                 color = metricColor(valueStyle, stale),
                 modifier = Modifier.alignByBaseline(),
             )
-            if (unit?.isNotEmpty() == true) {
+            if (!unit.isNullOrEmpty()) {
                 Text(
                     unit,
                     style = unitStyle,
-                    modifier = Modifier.alignByBaseline(),
                     color = metricColor(unitStyle, stale),
+                    modifier = Modifier.alignByBaseline(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HeartRateMetricCard(
+    reading: MetricReading<Int>?,
+    connection: ConnectionState,
+    now: Long,
+    modifier: Modifier = Modifier,
+) {
+    val stale = isMetricStale(reading, connection, now)
+    val valueStyle =
+        TextStyle(
+            color = MaterialTheme.colorScheme.secondary,
+            fontFamily = MetricFontFamily,
+            fontSize = 40.sp,
+            fontWeight = FontWeight.Medium,
+            fontFeatureSettings = "tnum",
+        )
+    RadRowerCard(modifier = modifier) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Icon(
+                painterResource(R.drawable.ic_heart),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(35.dp).align(Alignment.CenterVertically),
+            )
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    formatMetric("heartRate", reading?.value),
+                    style = valueStyle,
+                    fontStyle = metricFontStyle(stale),
+                    color = metricColor(valueStyle, stale),
+                    modifier = Modifier.alignByBaseline(),
                 )
             }
         }
@@ -248,6 +374,9 @@ private fun MetricCardsPreview() {
             CadenceMetricCard(MetricReading(26.0, now - 6_000), ConnectionState.STREAMING, now)
             DistanceMetricCard(MetricReading(999.0, now), ConnectionState.STREAMING, now)
             DistanceMetricCard(MetricReading(1_250.0, now), ConnectionState.STREAMING, now)
+            MinutesMetricCard(MetricReading(710.0, now), ConnectionState.STREAMING, now)
+            MinutesMetricCard(MetricReading(132.0, now - 6_000), ConnectionState.STREAMING, now, unit = "/500m")
+            MinutesMetricCard(null, ConnectionState.STREAMING, now)
         }
     }
 }

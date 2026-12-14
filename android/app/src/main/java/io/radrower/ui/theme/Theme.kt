@@ -30,7 +30,7 @@ private val DarkColorScheme =
         surfaceContainerHigh = CardDark,
         surfaceContainerHighest = CardDark,
         outline = OutlineDark,
-        outlineVariant = OutlineDark,
+        outlineVariant = OutlineVariantDark,
     )
 
 private val LightColorScheme =
@@ -52,7 +52,7 @@ private val LightColorScheme =
         surfaceContainerHigh = CardLight,
         surfaceContainerHighest = CardLight,
         outline = OutlineLight,
-        outlineVariant = OutlineLight,
+        outlineVariant = OutlineVariantLight,
     )
 
 @Composable

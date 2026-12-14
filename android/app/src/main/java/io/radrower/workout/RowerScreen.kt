@@ -5,11 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -22,11 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.AndroidUiModes
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.radrower.core.bluetooth.ConnectionState
 import io.radrower.core.bluetooth.MetricReading
 import io.radrower.core.bluetooth.RowerReadings
@@ -124,7 +118,7 @@ internal fun RowerScreen(
                 state = state,
                 screenState = screenState,
                 strokesGraphState = strokesGraphState,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
             )
             if (showOverlay) {
                 PauseOverlay(
@@ -262,7 +256,7 @@ private fun RowerIdlePreview() {
 }
 
 @Preview(name = "In progress - light", group = "Session", uiMode = AndroidUiModes.UI_MODE_NIGHT_UNDEFINED)
-@Preview(name = "In progress - dark", group = "Session", uiMode = AndroidUiModes.UI_MODE_NIGHT_YES)
+@Preview(name = "In progress - dark - Pixel 3A", group = "Session", uiMode = AndroidUiModes.UI_MODE_NIGHT_YES, widthDp = 393)
 @Preview(name = "In progress - compact", group = "Session", widthDp = 360, heightDp = 640)
 @Composable
 private fun RowerInProgressPreview() {
@@ -272,8 +266,8 @@ private fun RowerInProgressPreview() {
                 RowerReadings(
                     sessionState = MetricReading(SessionState.IN_PROGRESS, now),
                     powerW = MetricReading(142.0, now),
-                    elapsedS = MetricReading(310.0, now),
-                    distanceM = MetricReading(1_250.0, now),
+                    elapsedS = MetricReading(710.0, now),
+                    distanceM = MetricReading(10_250.0, now),
                     paceSPer500M = MetricReading(132.0, now),
                     averagePace = MetricReading(145.0, now),
                     heartRateBpm = MetricReading(128, now),

@@ -7,7 +7,7 @@ import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.bluetooth.WorkoutAction
 import io.radrower.workout.BluetoothAvailability
-import io.radrower.workout.BasicMetricCard
+import io.radrower.workout.MinutesMetricCard
 import io.radrower.workout.CadenceMetricCard
 import io.radrower.workout.DistanceMetricCard
 import io.radrower.workout.PowerMetricCard
@@ -42,6 +42,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import io.radrower.ui.theme.RadRowerTheme
 import org.junit.Assert.assertEquals
@@ -415,7 +416,7 @@ class RowerScreenTest {
                         ResistanceMetricCard(MetricReading(15, 0L), ConnectionState.STREAMING, 0L)
                         DistanceMetricCard(MetricReading(999.0, 0L), ConnectionState.STREAMING, 0L)
                         DistanceMetricCard(MetricReading(1_256.0, 0L), ConnectionState.STREAMING, 0L)
-                        BasicMetricCard("paceSPer500M", null, MetricReading(123.0, 0L), "/ 500 m", ConnectionState.STREAMING, 0L)
+                        MinutesMetricCard(MetricReading(123.0, 0L), ConnectionState.STREAMING, 0L, unit = "/ 500 m")
                     }
                 }
             }
@@ -433,13 +434,54 @@ class RowerScreenTest {
         val fraction = "${DecimalFormatSymbols.getInstance().decimalSeparator}${numberFormat.format(26)}"
         for (preview in listOf(false, true)) {
             compose.runOnIdle { inspectionMode = preview }
-            for (text in listOf("142", "26", "15", "999", numberFormat.format(1), fraction, "2:03")) {
+            for (text in listOf("142", "26", "15", "999", numberFormat.format(1), fraction, "2′03")) {
                 assertEquals(FontFamily.Monospace, fontFamily(text))
             }
-            for (text in listOf("W", "str/min", "m", "km", "/ 500 m")) {
+            for (text in listOf("W", "spm", "m", "km", "/ 500 m")) {
                 assertEquals(FontFamily.Default, fontFamily(text))
             }
         }
+    }
+
+    @Test fun minutesCardFormatsSecondsWithThemeSeparatorAndOptionalUnit() {
+        var reading by mutableStateOf<MetricReading<Double>?>(MetricReading(0.0, 0L))
+        var unit by mutableStateOf<String?>(null)
+        var now by mutableStateOf(0L)
+        compose.setContent {
+            RadRowerTheme {
+                MinutesMetricCard(reading, ConnectionState.STREAMING, now, unit = unit)
+            }
+        }
+
+        for ((seconds, expected) in listOf(0.0 to "0′00", 59.0 to "0′59", 60.0 to "1′00", 123.9 to "2′03", 3_723.0 to "62′03")) {
+            compose.runOnIdle { reading = MetricReading(seconds, 0L) }
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(expected).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            val input = results.single().layoutInput
+            assertEquals(FontFamily.Monospace, input.style.fontFamily)
+            val span = input.text.spanStyles.single()
+            val separator = expected.indexOf('′')
+            assertEquals(separator, span.start)
+            assertEquals(separator + 1, span.end)
+            assertEquals(FontFamily.Default, span.item.fontFamily)
+        }
+
+        compose.onNodeWithText("/500m").assertDoesNotExist()
+        compose.runOnIdle {
+            unit = "/500m"
+            now = 6_000L
+        }
+        compose.onNodeWithText("/500m").assertIsDisplayed()
+        val staleResults = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("62′03").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(staleResults) }
+        assertEquals(FontStyle.Italic, staleResults.single().layoutInput.style.fontStyle)
+
+        compose.runOnIdle { reading = MetricReading(null, 0L) }
+        compose.onNodeWithText("—").assertIsDisplayed()
+        compose.runOnIdle { reading = null }
+        compose.onNodeWithText("—").assertIsDisplayed()
+        compose.onNodeWithText("/500m").assertIsDisplayed()
     }
 
     @Test fun distanceCardSwitchesUnitsAndDisplaysSeparateFraction() {
@@ -502,8 +544,8 @@ class RowerScreenTest {
         compose.onNodeWithText("500").assertIsDisplayed()
         compose.onNodeWithText("m").assertIsDisplayed()
         compose.onNodeWithText("26").assertIsDisplayed()
-        compose.onNodeWithText("str/min").assertIsDisplayed()
-        compose.onNodeWithText("2:12").assertIsDisplayed()
+        compose.onNodeWithText("spm").assertIsDisplayed()
+        compose.onNodeWithText("2′12").assertIsDisplayed()
         compose.onAllNodesWithText("Resistance").assertCountEquals(0)
 
         compose.runOnIdle {
@@ -513,7 +555,7 @@ class RowerScreenTest {
                 ),
             )
         }
-        compose.onNodeWithText("2:05").assertIsDisplayed()
+        compose.onNodeWithText("2′05").assertIsDisplayed()
     }
 
     @Test fun errorsAndConnectionRecoveryRemainVisibleWithoutConnectionCard() {

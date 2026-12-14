@@ -15,7 +15,8 @@ with Python/Bleak are the protocol reference for the Android and web clients.
   export still need real-device validation.
 - Workout metric values and the power graph label use `MetricFontFamily` from
   `Type.kt` (system monospace, no downloads), including in previews. Units retain
-  the theme font.
+  the theme font. `MinutesMetricCard` displays elapsed time and pace with metric
+  digits and a theme-font prime separator (`′`).
 - Pause/resume request state lives in `RowerViewModel`, with request-correlated
   results from the tracking service and BLE confirmation from session telemetry.
   It survives screen recreation/navigation while those owners remain alive, but
