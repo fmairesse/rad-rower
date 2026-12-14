@@ -7,6 +7,7 @@ import io.radrower.core.bluetooth.RowerUiState
 import io.radrower.core.bluetooth.SessionState
 import io.radrower.core.bluetooth.WorkoutAction
 import io.radrower.workout.BluetoothAvailability
+import io.radrower.workout.BasicMetricCard
 import io.radrower.workout.CadenceMetricCard
 import io.radrower.workout.DistanceMetricCard
 import io.radrower.workout.PowerMetricCard
@@ -42,9 +43,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import io.radrower.ui.theme.MainMetricFontFamily
 import io.radrower.ui.theme.RadRowerTheme
-import io.radrower.ui.theme.RegularMetricFontFamily
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -405,24 +404,41 @@ class RowerScreenTest {
         compose.runOnIdle { assertEquals(1, pauses) }
     }
 
-    @Test fun metricPreviewsUseSystemFontsWithoutDownloading() {
+    @Test fun workoutMetricValuesUseMonospaceButUnitsKeepThemeFontInAppAndPreviews() {
+        var inspectionMode by mutableStateOf(false)
         compose.setContent {
-            CompositionLocalProvider(LocalInspectionMode provides true) {
+            CompositionLocalProvider(LocalInspectionMode provides inspectionMode) {
                 RadRowerTheme {
                     Column {
                         PowerMetricCard(MetricReading(142.0, 0L), ConnectionState.STREAMING, 0L)
+                        CadenceMetricCard(MetricReading(26.0, 0L), ConnectionState.STREAMING, 0L)
+                        ResistanceMetricCard(MetricReading(15, 0L), ConnectionState.STREAMING, 0L)
                         DistanceMetricCard(MetricReading(999.0, 0L), ConnectionState.STREAMING, 0L)
+                        DistanceMetricCard(MetricReading(1_256.0, 0L), ConnectionState.STREAMING, 0L)
+                        BasicMetricCard("paceSPer500M", null, MetricReading(123.0, 0L), "/ 500 m", ConnectionState.STREAMING, 0L)
                     }
                 }
             }
         }
 
-        for (text in listOf("142", "W", "999", "m")) {
+        fun fontFamily(text: String): FontFamily? {
             val results = mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
                 it(results)
             }
-            assertEquals(FontFamily.Default, results.single().layoutInput.style.fontFamily)
+            return results.single().layoutInput.style.fontFamily
+        }
+
+        val numberFormat = NumberFormat.getIntegerInstance()
+        val fraction = "${DecimalFormatSymbols.getInstance().decimalSeparator}${numberFormat.format(26)}"
+        for (preview in listOf(false, true)) {
+            compose.runOnIdle { inspectionMode = preview }
+            for (text in listOf("142", "26", "15", "999", numberFormat.format(1), fraction, "2:03")) {
+                assertEquals(FontFamily.Monospace, fontFamily(text))
+            }
+            for (text in listOf("W", "str/min", "m", "km", "/ 500 m")) {
+                assertEquals(FontFamily.Default, fontFamily(text))
+            }
         }
     }
 
@@ -431,38 +447,6 @@ class RowerScreenTest {
         var reading by mutableStateOf<MetricReading<Double>?>(MetricReading(999.0, now))
         compose.setContent {
             DistanceMetricCard(reading, ConnectionState.STREAMING, now)
-        }
-
-        @Test fun workoutMetricFontsKeepLargeValuesOnOneLine() {
-            val now = SystemClock.elapsedRealtime()
-            compose.setContent {
-                RadRowerTheme {
-                    Column {
-                        PowerMetricCard(MetricReading(888.0, now), ConnectionState.STREAMING, now, Modifier.requiredWidth(250.dp))
-                        CadenceMetricCard(MetricReading(88.0, now), ConnectionState.STREAMING, now, Modifier.requiredWidth(250.dp))
-                        ResistanceMetricCard(MetricReading(15, now), ConnectionState.STREAMING, now)
-                        DistanceMetricCard(MetricReading(999.0, now), ConnectionState.STREAMING, now)
-                    }
-                }
-            }
-
-            fun layout(text: String): TextLayoutResult {
-                val results = mutableListOf<TextLayoutResult>()
-                compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                    it(results)
-                }
-                return results.single()
-            }
-
-            for (text in listOf("888", "88")) {
-                val result = layout(text)
-                assertEquals(MainMetricFontFamily, result.layoutInput.style.fontFamily)
-                assertEquals(1, result.lineCount)
-                assertTrue(!result.hasVisualOverflow)
-            }
-            for (text in listOf("15", "999")) {
-                assertEquals(RegularMetricFontFamily, layout(text).layoutInput.style.fontFamily)
-            }
         }
 
         val integerFormat = NumberFormat.getIntegerInstance()

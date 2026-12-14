@@ -28,9 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import io.radrower.ui.theme.MainMetricFontFamily
 import io.radrower.ui.theme.RadRowerTheme
-import io.radrower.ui.theme.previewSafeFontFamily
+import io.radrower.ui.theme.MetricFontFamily
 import java.text.NumberFormat
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -126,7 +125,7 @@ internal fun StrokesGraph(
     val averageLineColor = MaterialTheme.colorScheme.onSurface
     val barColor = MaterialTheme.colorScheme.primary
     val barGradientColors = listOf(barColor, MaterialTheme.colorScheme.tertiary)
-    val labelStyle = MaterialTheme.typography.displayMedium.copy(fontFamily = previewSafeFontFamily(MainMetricFontFamily))
+    val labelStyle = MaterialTheme.typography.displayMedium.copy(fontFamily = MetricFontFamily)
     val textMeasurer = rememberTextMeasurer()
 
     LaunchedEffect(state, timeAxisSeconds, hasStrokes) {
