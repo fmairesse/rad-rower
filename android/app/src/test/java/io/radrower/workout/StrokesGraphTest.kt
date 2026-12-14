@@ -7,6 +7,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StrokesGraphTest {
+    @Test fun gridLevelsAreHundredsStrictlyBelowTheAxisMaximum() {
+        assertEquals(emptyList<Double>(), strokesGraphGridLevels(100.0, 100f).toList())
+        assertEquals(listOf(100.0, 200.0), strokesGraphGridLevels(300.0, 100f).toList())
+        assertEquals(listOf(100.0, 200.0, 300.0), strokesGraphGridLevels(301.0, 100f).toList())
+        assertTrue(strokesGraphGridLevels(Float.MAX_VALUE.toDouble() * 1.1, 100f).count() <= 100)
+    }
+
+    @Test fun timeGridUsesWholeSecondsWithinTheVisibleHistory() {
+        assertEquals((1..11).map(Int::toDouble), strokesGraphTimeGridSeconds(12f, 320f).toList())
+        assertEquals(listOf(1.0, 2.0), strokesGraphTimeGridSeconds(2.5f, 320f).toList())
+        assertEquals(emptyList<Double>(), strokesGraphTimeGridSeconds(1f, 320f).toList())
+        assertTrue(strokesGraphTimeGridSeconds(Float.MAX_VALUE, 100f).count() <= 100)
+    }
+
     @Test fun mapsTimeToTheMovingAxis() {
         val width = 1_000f
         val currentX = STROKES_GRAPH_CURRENT_POSITION * width

@@ -16,7 +16,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -28,9 +30,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import io.radrower.ui.theme.RadRowerTheme
 import java.text.NumberFormat
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-internal const val STROKES_GRAPH_CURRENT_POSITION = 1f
+internal const val STROKES_GRAPH_CURRENT_POSITION = 0.95f
 internal const val STROKES_GRAPH_TIME_AXIS_SECONDS = 12f
 internal const val STROKES_GRAPH_INITIAL_MAX_POWER_WATTS = 300f
 private const val HALO_DURATION_MS = 600L
@@ -117,8 +120,10 @@ internal fun StrokesGraph(
     validAxisLength(initialMaxPowerWatts)
     var now by remember(state) { mutableLongStateOf(state.now()) }
     val hasStrokes = state.strokes.isNotEmpty()
-    val axisColor = MaterialTheme.colorScheme.onSurface
+    val axisColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val averageLineColor = MaterialTheme.colorScheme.onSurface
     val barColor = MaterialTheme.colorScheme.primary
+    val barGradientColors = listOf(barColor, MaterialTheme.colorScheme.tertiary)
     val labelStyle = MaterialTheme.typography.displayMedium
     val textMeasurer = rememberTextMeasurer()
 
@@ -135,34 +140,26 @@ internal fun StrokesGraph(
         val width = size.width
         val height = size.height
         val axisWidth = 1.dp.toPx()
-        val barWidth = 2.dp.toPx()
+        val barWidth = 4.dp.toPx()
+        val gridColor = axisColor.copy(alpha = 0.5f)
         val maxPower = strokesGraphMaxPower(initialMaxPowerWatts, state.peakPowerWatts)
         val latest = state.strokes.lastOrNull()
 
-        drawLine(axisColor, Offset(0f, 0f), Offset(0f, height), axisWidth)
         drawLine(axisColor, Offset(0f, height), Offset(width, height), axisWidth)
-        clipRect {
-            state.strokes.forEach { stroke ->
-                val ageMillis = now.toDouble() - stroke.timeMillis.toDouble()
-                val x = strokesGraphX(ageMillis, timeAxisSeconds, width)
-                if (x in 0f..width) {
-                    val top = height * (1f - (stroke.powerWatts / maxPower).toFloat())
-                    val start = Offset(x, height)
-                    val end = Offset(x, top)
-                    if (stroke === latest) {
-                        val alpha = strokesGraphHaloAlpha(ageMillis)
-                        if (alpha > 0f) {
-                            drawLine(barColor.copy(alpha = alpha * 0.12f), start, end, 12.dp.toPx())
-                            drawLine(barColor.copy(alpha = alpha * 0.24f), start, end, 7.dp.toPx())
-                        }
-                    }
-                    drawLine(barColor, start, end, barWidth)
-                }
+        clipRect(top = -7.dp.toPx(), bottom = height + 7.dp.toPx()) {
+            strokesGraphGridLevels(maxPower, height).forEach { power ->
+                val y = height * (1f - (power / maxPower).toFloat())
+                drawLine(gridColor, Offset(0f, y), Offset(width, y), axisWidth)
             }
+            strokesGraphTimeGridSeconds(timeAxisSeconds, width).forEach { seconds ->
+                val x = strokesGraphX(seconds * 1_000.0, timeAxisSeconds, width)
+                drawLine(gridColor, Offset(x, 0f), Offset(x, height), axisWidth)
+            }
+
             state.averagePowerWatts?.let { average ->
                 val y = height * (1f - (average / maxPower).toFloat())
                 drawLine(
-                    color = axisColor,
+                    color = averageLineColor,
                     start = Offset(0f, y),
                     end = Offset(width, y),
                     strokeWidth = axisWidth,
@@ -186,8 +183,61 @@ internal fun StrokesGraph(
                         ),
                 )
             }
+
+            state.strokes.forEach { stroke ->
+                val ageMillis = now.toDouble() - stroke.timeMillis.toDouble()
+                val x = strokesGraphX(ageMillis, timeAxisSeconds, width)
+                if (x in 0f..width) {
+                    val top = height * (1f - (stroke.powerWatts / maxPower).toFloat())
+                    val start = Offset(x, height)
+                    val end = Offset(x, top)
+                    if (stroke === latest) {
+                        val alpha = strokesGraphHaloAlpha(ageMillis)
+                        if (alpha > 0f) {
+                            drawLine(
+                                barColor.copy(alpha = alpha * 0.20f),
+                                start,
+                                end,
+                                14.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                            drawLine(
+                                barColor.copy(alpha = alpha * 0.38f),
+                                start,
+                                end,
+                                9.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
+                    if (top < height) {
+                        drawLine(
+                            brush = Brush.verticalGradient(barGradientColors, startY = top, endY = height),
+                            start = start,
+                            end = end,
+                            strokeWidth = barWidth,
+                        )
+                    } else {
+                        drawLine(barColor, start, end, barWidth)
+                    }
+                }
+            }
         }
     }
+}
+
+internal fun strokesGraphGridLevels(maxPower: Double, height: Float): Sequence<Double> {
+    if (height <= 0f) return emptySequence()
+    // Avoid drawing multiple indistinguishable lines per pixel at extreme power values.
+    val step = 100.0 * maxOf(1.0, ceil(maxPower / (100.0 * height)))
+    return generateSequence(step) { it + step }.takeWhile { it <= maxPower }
+}
+
+internal fun strokesGraphTimeGridSeconds(timeAxisSeconds: Float, width: Float): Sequence<Double> {
+    val visibleSeconds = validAxisLength(timeAxisSeconds).toDouble() * STROKES_GRAPH_CURRENT_POSITION
+    if (width <= 0f) return emptySequence()
+    val step = maxOf(1.0, ceil(visibleSeconds / width))
+    return generateSequence(step) { it + step }.takeWhile { it < visibleSeconds }
 }
 
 internal fun strokesGraphX(
